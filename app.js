@@ -12,6 +12,7 @@
   const Plug = (Cap && Cap.Plugins) || {};
   const LocalNoti = isNative ? Plug.LocalNotifications : null;
   const AdMob = isNative ? Plug.AdMob : null;
+  const AppPlug = isNative ? Plug.App : null;
 
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -502,6 +503,14 @@
     }
     if (LocalNoti) {
       LocalNoti.addListener('localNotificationActionPerformed', () => switchView('viewRecipe'));
+    }
+    // 안드로이드 뒤로가기: 창 닫기 → 목록으로 → 앱 내리기 (바로 종료되지 않게)
+    if (AppPlug) {
+      AppPlug.addListener('backButton', () => {
+        if (layer) closeLayer();
+        else if (!$('#viewList').classList.contains('active')) switchView('viewList');
+        else AppPlug.minimizeApp().catch(() => AppPlug.exitApp());
+      });
     }
     if (location.hash === '#recipe') { history.replaceState(null, '', location.pathname); switchView('viewRecipe'); }
     document.addEventListener('visibilitychange', () => {
