@@ -26,6 +26,7 @@ jobs:
             mkdir -p www/icons
             cp *.html *.css *.js manifest.webmanifest www/
             cp icons/*.png www/icons/
+            for d in lib models; do [ -d "$d" ] && cp -r "$d" www/; done
           fi
 
       - name: 안드로이드 프로젝트 생성 + 디버그 빌드
