@@ -1,0 +1,141 @@
+// 안드로이드 에뮬레이터 실기 테스트: 설치된 앱의 WebView에 DevTools로 접속해 실제 동작을 확인
+import { execSync } from 'node:child_process';
+import { writeFileSync, mkdirSync } from 'node:fs';
+
+const PKG = 'com.vway.expirykeeper';
+const OUT = 'e2e-out';
+mkdirSync(OUT, { recursive: true });
+const sh = (c) => { try { return execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch (e) { return (e.stdout || '') + (e.stderr || ''); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const logs = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); };
+const shot = (name) => sh(`adb exec-out screencap -p > ${OUT}/${name}.png`);
+
+// 1) WebView DevTools 소켓 찾기
+let sock;
+for (let i = 0; i < 40 && !sock; i++) {
+  const m = sh('adb shell cat /proc/net/unix').match(/@(webview_devtools_remote_\d+)/);
+  if (m) sock = m[1]; else await sleep(2000);
+}
+check('앱 실행 + WebView 로드', !!sock, sock || 'devtools socket 없음');
+if (!sock) { writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1)); process.exit(1); }
+sh(`adb forward tcp:9222 localabstract:${sock}`);
+
+let target;
+for (let i = 0; i < 20 && !target; i++) {
+  try { target = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.type === 'page'); } catch { /* 대기 */ }
+  if (!target) await sleep(1500);
+}
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+let seq = 0;
+const pending = new Map();
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+  if (m.method === 'Runtime.consoleAPICalled') logs.push(`[console.${m.params.type}] ` + m.params.args.map((a) => a.value ?? a.description).join(' '));
+  if (m.method === 'Runtime.exceptionThrown') logs.push('[exception] ' + JSON.stringify(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+};
+const send = (method, params = {}) => new Promise((r) => { const i = ++seq; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (body) => {
+  const r = await send('Runtime.evaluate', { expression: `(async () => { ${body} })()`, awaitPromise: true, returnByValue: true });
+  if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
+  return r.result.result.value;
+};
+const waitFor = async (cond, ms = 10000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await ev(`return !!(${cond});`)) return true; await sleep(300); } return false; };
+await send('Runtime.enable');
+
+try {
+  // 2) 네이티브 환경
+  const env = await ev(`return { native: Capacitor.isNativePlatform(), platform: Capacitor.getPlatform(), plugins: Object.keys(Capacitor.Plugins), ua: navigator.userAgent };`);
+  check('Capacitor 네이티브 실행', env.native && env.platform === 'android', JSON.stringify(env.plugins));
+  check('알림/광고 플러그인 로드', env.plugins.includes('LocalNotifications') && env.plugins.includes('AdMob'));
+  const perm = await ev(`return (await Capacitor.Plugins.LocalNotifications.checkPermissions()).display;`);
+  check('알림 권한', perm === 'granted', perm);
+
+  // 초기화
+  await ev(`const { store } = self.ExpiryCore; for (const it of await store.all()) await store.del(it.id); await Capacitor.Plugins.LocalNotifications.cancel({ notifications: (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map(n => ({ id: n.id })) }).catch(()=>{}); location.reload(); return 1;`).catch(() => {});
+  await sleep(4000);
+  await waitFor(`self.ExpiryCore && document.getElementById('btnCamera')`);
+  shot('0_empty');
+
+  // 3) 3터치 등록: 카메라 → 셔터 → 기간 버튼
+  await ev(`document.getElementById('btnCamera').click(); return 1;`);
+  const camOk = await waitFor(`document.getElementById('camVideo').videoWidth > 0`, 15000);
+  check('카메라 미리보기 (실제 카메라 스트림)', camOk);
+  shot('1_camera');
+  await ev(`document.getElementById('camShutter').click(); return 1;`);
+  const formOk = await waitFor(`!document.getElementById('camForm').classList.contains('hidden')`, 8000);
+  check('셔터 → 이름/기간 화면', formOk);
+  await ev(`const i = document.getElementById('inName'); i.value = '두부'; i.dispatchEvent(new Event('input')); return 1;`);
+  shot('2_form');
+  await ev(`document.querySelector('.date-chip[data-days="3"]').click(); return 1;`);
+  await waitFor(`document.getElementById('camera').classList.contains('hidden')`, 8000);
+  await sleep(1500);
+  const saved = await ev(`const a = await self.ExpiryCore.store.all(); return a.map(i => ({ name: i.name, expiry: i.expiry, nid: i.nid, photo: i.photo ? i.photo.size : 0 }));`);
+  check('저장 (사진 포함)', saved.length === 1 && saved[0].name === '두부' && saved[0].photo > 1000, JSON.stringify(saved));
+  const badge = await ev(`return document.querySelector('.item .badge')?.textContent;`);
+  check('목록 D-day 표시', badge === 'D-3', badge);
+  shot('3_list');
+
+  // 4) 5일 전 알림 예약 확인
+  const pend = await ev(`return (await Capacitor.Plugins.LocalNotifications.getPending()).notifications;`);
+  const mine = pend.find((n) => saved[0] && n.id === saved[0].nid);
+  check('유통기한 알림 예약됨', !!mine, JSON.stringify(pend));
+
+  // 5) 레시피 화면
+  await ev(`document.querySelector('.tab[data-view="viewRecipe"]').click(); return 1;`);
+  await sleep(800);
+  const rec = await ev(`return [...document.querySelectorAll('.yt-link, .video')].map(a => a.href);`);
+  check('레시피 추천 링크', rec.length > 0 && rec[0].includes('youtube.com'), rec[0] || '');
+  shot('4_recipe');
+
+  // 6) 배너 광고 (테스트 광고) - 로그로 확인 + 스크린샷
+  await sleep(6000);
+  const adLog = sh(`adb logcat -d | grep -iE "Ads|AdMob|onAdLoaded|bannerAdLoaded|Failed to load ad" | tail -20`);
+  writeFileSync(`${OUT}/admob-logcat.txt`, adLog);
+  check('배너 광고 로드 시도', /Ads|AdMob/i.test(adLog), adLog.split('\n').slice(-3).join(' | '));
+  shot('5_with_banner');
+
+  // 7) 안드로이드 뒤로가기로 시트 닫기
+  await ev(`document.querySelector('.tab[data-view="viewList"]').click(); return 1;`);
+  await sleep(500);
+  await ev(`document.querySelector('.item').click(); return 1;`);
+  await sleep(500);
+  sh('adb shell input keyevent 4');
+  await sleep(1000);
+  const backOk = await ev(`return document.getElementById('sheet').classList.contains('hidden');`).catch(() => false);
+  const fg = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"`);
+  check('뒤로가기 → 시트 닫힘, 앱 유지', backOk && fg.includes(PKG), fg.split('\n')[0]);
+
+  // 8) 실제 알림 표시 (5초 뒤 테스트 알림)
+  await ev(`await Capacitor.Plugins.LocalNotifications.schedule({ notifications: [{ id: 777, title: '두부 유통기한 D-5', body: '남은 재료로 만들 수 있는 인기 레시피를 확인해 보세요!', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] }); return 1;`);
+  await sleep(12000);
+  const notiDump = sh(`adb shell dumpsys notification --noredact | grep -A3 "pkg=${PKG}" | head -20`);
+  check('알림이 실제로 표시됨', notiDump.includes(PKG), '');
+  sh('adb shell cmd statusbar expand-notifications');
+  await sleep(1500);
+  shot('6_notification');
+  sh('adb shell cmd statusbar collapse');
+
+  // 9) 삭제 → 예약 알림 취소
+  await ev(`document.querySelector('.item').click(); return 1;`);
+  await sleep(500);
+  await ev(`document.getElementById('sheetDone').click(); return 1;`);
+  await sleep(1500);
+  const left = await ev(`return (await self.ExpiryCore.store.all()).length;`);
+  const pend2 = await ev(`return (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map(n => n.id);`);
+  check('삭제 + 알림 예약 취소', left === 0 && saved[0] && !pend2.includes(saved[0].nid), `남은 재료 ${left}, 예약 ${JSON.stringify(pend2)}`);
+} catch (e) {
+  check('테스트 실행 중 오류', false, e.message);
+}
+
+const errs = logs.filter((l) => /exception|console\.error/.test(l));
+check('JS 오류 없음', errs.length === 0, errs.slice(0, 5).join(' / '));
+writeFileSync(`${OUT}/console.txt`, logs.join('\n'));
+writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+ws.close();
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n결과: ${results.length - failed}/${results.length} 통과`);
+process.exit(0);
