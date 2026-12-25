@@ -24,7 +24,7 @@ jobs:
         run: |
           if [ ! -f www/index.html ]; then
             mkdir -p www/icons
-            cp index.html styles.css app.js config.js notify-core.js sw.js manifest.webmanifest privacy.html www/
+            cp *.html *.css *.js manifest.webmanifest www/
             cp icons/*.png www/icons/
           fi
 
@@ -56,6 +56,7 @@ jobs:
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant com.vway.expirykeeper android.permission.CAMERA
             adb shell pm grant com.vway.expirykeeper android.permission.POST_NOTIFICATIONS
+            adb shell pm grant com.vway.expirykeeper android.permission.RECORD_AUDIO
             adb shell appops set com.vway.expirykeeper SCHEDULE_EXACT_ALARM allow || true
             adb shell am start -n com.vway.expirykeeper/.MainActivity
             sleep 8
