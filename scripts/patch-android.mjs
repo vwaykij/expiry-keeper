@@ -15,11 +15,16 @@ let m = readFileSync(manifestPath, 'utf8');
 const perms = [
   '<uses-permission android:name="android.permission.CAMERA" />',
   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
   '<uses-feature android:name="android.hardware.camera" android:required="false" />',
 ];
 for (const p of perms) {
   const key = p.match(/name="([^"]+)"/)[1];
   if (!m.includes(key)) m = m.replace('</manifest>', `    ${p}\n</manifest>`);
+}
+// Android 11+ 음성인식 서비스/팝업 찾기 허용
+if (!m.includes('android.speech.RecognitionService')) {
+  m = m.replace('</manifest>', `    <queries>\n        <intent><action android:name="android.speech.RecognitionService" /></intent>\n        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>\n    </queries>\n</manifest>`);
 }
 if (!m.includes('com.google.android.gms.ads.APPLICATION_ID')) {
   m = m.replace(/<application([^>]*)>/, (all) => `${all}\n        <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="@string/admob_app_id" />`);

@@ -62,7 +62,7 @@ try {
   check('알림 권한', perm === 'granted', perm);
 
   // 초기화
-  await ev(`const { store } = self.ExpiryCore; for (const it of await store.all()) await store.del(it.id); await Capacitor.Plugins.LocalNotifications.cancel({ notifications: (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map(n => ({ id: n.id })) }).catch(()=>{}); location.reload(); return 1;`).catch(() => {});
+  await ev(`const { store } = self.ExpiryCore; for (const it of await store.all()) await store.del(it.id); const pn = (await Capacitor.Plugins.LocalNotifications.getPending()).notifications; if (pn.length) await Capacitor.Plugins.LocalNotifications.cancel({ notifications: pn.map(n => ({ id: n.id })) }); location.reload(); return 1;`).catch(() => {});
   await sleep(4000);
   await waitFor(`self.ExpiryCore && document.getElementById('btnCamera')`);
   shot('0_empty');
@@ -155,6 +155,45 @@ try {
   const left = await ev(`return (await self.ExpiryCore.store.all()).length;`);
   const pend2 = await ev(`return (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map(n => n.id);`);
   check('삭제 + 알림 예약 취소', left === 0 && saved[0] && !pend2.includes(saved[0].nid), `남은 재료 ${left}, 예약 ${JSON.stringify(pend2)}`);
+
+  // 10) 사진 올리기: 버튼 → 시스템 사진 선택기
+  await ev(`document.getElementById('btnGallery').click(); return 1;`);
+  await sleep(3000);
+  const picker = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`);
+  check('사진 버튼 → 사진 선택 화면 열림', !picker.includes(PKG + '/'), picker.split('\n')[0]);
+  shot('8_gallery_picker');
+  sh('adb shell input keyevent 4');
+  await sleep(2000);
+  // 사진을 골랐을 때와 같은 입력을 넣어 기간 버튼까지 진행
+  await ev(`const c = document.createElement('canvas'); c.width = 300; c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#f59e0b'; x.fillRect(0, 0, 300, 200);
+    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); const dt = new DataTransfer(); dt.items.add(new File([b], 'g.jpg', { type: 'image/jpeg' }));
+    const i = document.getElementById('galleryInput'); i.files = dt.files; i.dispatchEvent(new Event('change')); return 1;`);
+  const gForm = await waitFor(`!document.getElementById('camForm').classList.contains('hidden') && !!document.getElementById('camPhoto').getAttribute('src')`, 8000);
+  shot('9_gallery_form');
+  await ev(`document.getElementById('inName').value = '치즈'; document.querySelector('.date-chip[data-days="7"]').click(); return 1;`);
+  await sleep(1500);
+  const g2 = await ev(`return (await self.ExpiryCore.store.all()).map((i) => [i.name, i.photo ? i.photo.size : 0]);`);
+  check('사진 올리기 → 기간 버튼 → 저장', gForm && g2.some((x) => x[0] === '치즈' && x[1] > 500), JSON.stringify(g2));
+
+  // 11) 음성 등록
+  const sr = await ev(`const S = Capacitor.Plugins.SpeechRecognition; if (!S) return { plugin: false };
+    const a = await S.available().catch((e) => ({ err: e.message })); const p = await S.checkPermissions().catch((e) => ({ err: e.message }));
+    return { plugin: true, a, p };`);
+  check('음성 인식 플러그인 + 마이크 권한', sr.plugin && sr.p && sr.p.speechRecognition === 'granted', JSON.stringify(sr));
+  const parsed = await ev(`return self.VoiceParse.parse('우유 3일, 두부 다음 주').map((x) => x.name + ':' + x.expiry);`);
+  check('음성 문장 해석 (앱 안)', parsed.length === 2 && parsed[0].startsWith('우유:') && parsed[1].startsWith('두부:'), parsed.join(', '));
+  if (sr.a && sr.a.available) {
+    await ev(`document.getElementById('btnVoice').click(); return 1;`);
+    await sleep(3500);
+    const top = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`);
+    shot('10_voice');
+    const listeningNow = await ev(`return (await Capacitor.Plugins.SpeechRecognition.isListening().catch(() => ({ listening: false }))).listening;`).catch(() => false);
+    check('음성 버튼 → 듣기 시작', !top.includes(PKG + '/') || listeningNow, top.split('\n')[0]);
+    sh('adb shell input keyevent 4');
+    await sleep(2000);
+  } else {
+    results.push({ name: '음성 인식 엔진 (에뮬레이터에는 없음, 실제 폰 확인 필요)', ok: true, detail: JSON.stringify(sr.a) });
+  }
 } catch (e) {
   check('테스트 실행 중 오류', false, e.message);
 }
