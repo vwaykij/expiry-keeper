@@ -40,7 +40,9 @@
 
   // 레이어(카메라/시트)는 history에 쌓아서 안드로이드 뒤로가기로 닫히게
   let layer = null;
-  function openLayer(id) {
+  let closing = null; // 닫히는 중인 화면 (빠르게 누를 때 꼬이지 않게)
+  async function openLayer(id) {
+    if (closing) await closing;
     $(id).classList.remove('hidden');
     layer = id;
     history.pushState({ layer: id }, '');
@@ -48,11 +50,13 @@
   }
   // 닫힌 뒤(popstate 처리까지) 이어서 다음 화면을 열 수 있도록 Promise 반환
   function closeLayer() {
+    if (closing) return closing;
     if (!layer) return Promise.resolve();
-    return new Promise((r) => {
-      window.addEventListener('popstate', () => setTimeout(r, 0), { once: true });
+    closing = new Promise((r) => {
+      window.addEventListener('popstate', () => setTimeout(() => { closing = null; r(); }, 0), { once: true });
       history.back();
     });
+    return closing;
   }
   window.addEventListener('popstate', () => {
     ['#camera', '#sheet', '#settings', '#voice'].forEach((s) => $(s).classList.add('hidden'));
@@ -677,6 +681,7 @@
         else AppPlug.minimizeApp().catch(() => AppPlug.exitApp());
       });
     }
+    if (history.state && history.state.layer) history.replaceState(null, ''); // 새로고침 전 열려 있던 화면 기록 정리
     if (location.hash === '#recipe') { history.replaceState(null, '', location.pathname); switchView('viewRecipe'); }
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') { load(); webCheck(); }
