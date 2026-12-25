@@ -37,7 +37,12 @@ ws.onmessage = (e) => {
   if (m.method === 'Runtime.consoleAPICalled') logs.push(`[console.${m.params.type}] ` + m.params.args.map((a) => a.value ?? a.description).join(' '));
   if (m.method === 'Runtime.exceptionThrown') logs.push('[exception] ' + JSON.stringify(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
 };
-const send = (method, params = {}) => new Promise((r) => { const i = ++seq; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const send = (method, params = {}) => new Promise((r, j) => {
+  const i = ++seq;
+  const to = setTimeout(() => { pending.delete(i); j(new Error('CDP 응답 없음: ' + method)); }, 15000);
+  pending.set(i, (m) => { clearTimeout(to); r(m); });
+  ws.send(JSON.stringify({ id: i, method, params }));
+});
 const ev = async (body) => {
   const r = await send('Runtime.evaluate', { expression: `(async () => { ${body} })()`, awaitPromise: true, returnByValue: true });
   if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
@@ -93,9 +98,9 @@ try {
 
   // 6) 배너 광고 (테스트 광고) - 로그로 확인 + 스크린샷
   await sleep(6000);
-  const adLog = sh(`adb logcat -d | grep -iE "Ads|AdMob|onAdLoaded|bannerAdLoaded|Failed to load ad" | tail -20`);
+  const adLog = sh(`adb logcat -d | grep -E "Capacitor/AdMob" | tail -20`);
   writeFileSync(`${OUT}/admob-logcat.txt`, adLog);
-  check('배너 광고 로드 시도', /Ads|AdMob/i.test(adLog), adLog.split('\n').slice(-3).join(' | '));
+  check('배너 광고(테스트) 로드됨', /bannerAdLoaded/.test(adLog) && !/bannerAdFailedToLoad/.test(adLog), '');
   shot('5_with_banner');
 
   // 7) 안드로이드 뒤로가기로 시트 닫기
@@ -106,8 +111,29 @@ try {
   sh('adb shell input keyevent 4');
   await sleep(1000);
   const backOk = await ev(`return document.getElementById('sheet').classList.contains('hidden');`).catch(() => false);
-  const fg = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"`);
-  check('뒤로가기 → 시트 닫힘, 앱 유지', backOk && fg.includes(PKG), fg.split('\n')[0]);
+  const fg = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`);
+  check('뒤로가기 → 상세창 닫힘, 앱 유지', backOk && fg.includes(PKG), fg.split('\n')[0]);
+  await ev(`document.getElementById('btnCamera').click(); return 1;`);
+  await sleep(1500);
+  sh('adb shell input keyevent 4');
+  await sleep(1000);
+  const camClosed = await ev(`return document.getElementById('camera').classList.contains('hidden') && !document.getElementById('camVideo').srcObject;`).catch(() => false);
+  check('뒤로가기 → 카메라 닫힘 + 카메라 꺼짐', camClosed && sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).includes(PKG));
+  await ev(`document.querySelector('.tab[data-view="viewRecipe"]').click(); return 1;`);
+  await sleep(500);
+  sh('adb shell input keyevent 4');
+  await sleep(1000);
+  const toList = await ev(`return document.getElementById('viewList').classList.contains('active');`).catch(() => false);
+  check('뒤로가기 → 레시피에서 목록으로', toList && sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).includes(PKG));
+  sh('adb shell input keyevent 4');
+  await sleep(1500);
+  const minimized = !sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).includes(PKG);
+  const alive = sh(`adb shell pidof ${PKG}`).length > 0;
+  check('목록에서 뒤로가기 → 앱 내려감 (데이터 유지)', minimized && alive);
+  shot('7_after_back_home');
+  sh(`adb shell am start -n ${PKG}/.MainActivity`);
+  await sleep(2500);
+  check('다시 열면 목록 유지', (await ev(`return (await self.ExpiryCore.store.all()).length;`)) === 1);
 
   // 8) 실제 알림 표시 (5초 뒤 테스트 알림)
   await ev(`await Capacitor.Plugins.LocalNotifications.schedule({ notifications: [{ id: 777, title: '두부 유통기한 D-5', body: '남은 재료로 만들 수 있는 인기 레시피를 확인해 보세요!', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] }); return 1;`);
