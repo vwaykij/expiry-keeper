@@ -1,7 +1,7 @@
 // 서비스워커: 오프라인 실행 + 백그라운드 유통기한 확인 + 알림 클릭 처리
 importScripts('config.js', 'notify-core.js');
 
-const CACHE = 'expiry-v1';
+const CACHE = 'expiry-v2';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './config.js', './notify-core.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
@@ -23,8 +23,12 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // 브라우저 HTTP 캐시를 건너뛰고 항상 최신 파일 확인 (업데이트 즉시 반영)
+  const fresh = e.request.mode === 'navigate'
+    ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
+    : new Request(e.request, { cache: 'no-cache' });
   e.respondWith(
-    fetch(e.request)
+    fetch(fresh)
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
