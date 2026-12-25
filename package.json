@@ -1,0 +1,24 @@
+{
+  "name": "expiry-keeper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "유통기한 지킴이 - 사진 등록, 5일 전 알림, 유튜브 인기 레시피 추천 (웹 PWA + 안드로이드 앱)",
+  "scripts": {
+    "web": "npx http-server www -p 8080 -c-1",
+    "android:init": "npx cap add android && node scripts/patch-android.mjs && npx @capacitor/assets generate --android",
+    "android:sync": "npx cap sync android",
+    "android:open": "npx cap open android",
+    "android:apk": "npx cap sync android && cd android && gradlew assembleDebug",
+    "android:bundle": "npx cap sync android && cd android && gradlew bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^9.1.2",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.1"
+  }
+}
