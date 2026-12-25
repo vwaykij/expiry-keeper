@@ -78,7 +78,7 @@
       if (src) urls.push(src);
       const li = document.createElement('li');
       li.innerHTML = `<button class="item">
-          <img src="${src}" alt="" />
+          ${src ? `<img src="${src}" alt="" />` : `<div class="no-photo">${esc(it.name.slice(0, 2))}</div>`}
           <div class="info"><div class="name">${esc(it.name)}</div><div class="date">${it.expiry.replace(/-/g, '.')} 까지</div></div>
           <span class="badge ${cls}">${dLabel(d)}</span>
         </button>`;
@@ -131,6 +131,7 @@
   }
 
   function resetCamera() {
+    saving = false;
     photoBlob = null;
     camPhoto.classList.add('hidden');
     camPhoto.removeAttribute('src');
@@ -224,7 +225,10 @@
     }));
   $('#inDate').addEventListener('change', (e) => { if (e.target.value) saveItem(e.target.value); });
 
+  let saving = false; // 기간 버튼 연타 시 중복 저장 방지
   async function saveItem(expiry) {
+    if (saving) return;
+    saving = true;
     askPermission(); // 첫 저장 때 알림 권한 요청 (별도 설정 없이)
     // 촬영 직후 toBlob이 아직 안 끝났으면 잠깐 대기
     for (let i = 0; i < 20 && !photoBlob && camPhoto.src; i++) await new Promise((r) => setTimeout(r, 50));
@@ -238,7 +242,7 @@
       createdAt: Date.now(),
       notified: false,
     };
-    await store.put(item);
+    try { await store.put(item); } catch (e) { saving = false; toast('저장에 실패했어요. 다시 눌러주세요'); return; }
     rememberName(name);
     scheduleNative(item);
     closeLayer();
@@ -358,7 +362,13 @@
   // ---------------- 레시피 추천 (유튜브 조회수순) ----------------
   const ytKey = () => localStorage.getItem('ytKey') || CFG.YOUTUBE_API_KEY || '';
   const ytSearchUrl = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=CAM%253D`; // 조회수순 정렬
-  const views = (n) => (n >= 1e8 ? `${(n / 1e8).toFixed(1)}억회` : n >= 1e4 ? `${Math.round(n / 1e4)}만회` : `${n}회`);
+  const views = (n) => {
+    const t = (x) => String(Number(x.toFixed(1)));
+    if (n >= 99995000) return `${t(n / 1e8)}억회`;
+    if (n >= 1e5) return `${Math.round(n / 1e4)}만회`;
+    if (n >= 1e4) return `${t(n / 1e4)}만회`;
+    return `${n.toLocaleString('ko-KR')}회`;
+  };
   let recipeToken = 0;
 
   async function renderRecipes(forceNames) {
@@ -438,7 +448,11 @@
       thumb: (x.snippet.thumbnails.medium || x.snippet.thumbnails.default).url,
       views: stats[x.id.videoId] || 0,
     })).sort((a, b) => b.views - a.views);
-    localStorage.setItem(ck, JSON.stringify({ t: Date.now(), v }));
+    // 하루 지난 검색 캐시는 정리해서 저장공간이 계속 늘지 않게
+    Object.keys(localStorage).filter((k) => k.startsWith('yt:')).forEach((k) => {
+      try { if (Date.now() - JSON.parse(localStorage.getItem(k)).t > 24 * 3600 * 1000) localStorage.removeItem(k); } catch (e) { localStorage.removeItem(k); }
+    });
+    try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), v })); } catch (e) { /* 저장공간 부족 시 캐시 생략 */ }
     return v;
   }
 
@@ -453,7 +467,7 @@
       return;
     }
     if (CFG.ADSENSE_CLIENT) {
-      slot.innerHTML = `<ins class="adsbygoogle" style="display:inline-block;width:320px;height:50px" data-ad-client="${CFG.ADSENSE_CLIENT}" data-bottom-strip="${CFG.ADSENSE_SLOT}"></ins>`;
+      slot.innerHTML = `<ins class="adsbygoogle" style="display:inline-block;width:320px;height:50px" data-ad-client="${CFG.ADSENSE_CLIENT}" data-ad-slot="${CFG.ADSENSE_SLOT}"></ins>`;
       const s = document.createElement('script');
       s.async = true;
       s.crossOrigin = 'anonymous';

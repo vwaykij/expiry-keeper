@@ -53,6 +53,7 @@ main { padding: 0 16px calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px
 }
 .item:active { transform: scale(.99); }
 .item img { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: #e5e7eb; flex: none; }
+.item .no-photo { width: 64px; height: 64px; border-radius: 12px; flex: none; display: grid; place-items: center; background: #dcfce7; color: var(--green-d); font-weight: 800; font-size: 18px; }
 .item .info { flex: 1; min-width: 0; }
 .item .name { font-weight: 700; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .date { color: var(--muted); font-size: 14px; margin-top: 2px; }
