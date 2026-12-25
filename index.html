@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="theme-color" content="#16a34a" />
+  <meta name="description" content="사진 한 장으로 유통기한 관리, 5일 전 알림, 남은 재료로 유튜브 인기 레시피 추천" />
+  <title>유통기한 지킴이</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>유통기한 지킴이</h1>
+    <button id="btnSettings" class="icon-btn" aria-label="설정">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M3 6h11.2a3 3 0 0 1 5.6 0H21v2h-1.2a3 3 0 0 1-5.6 0H3zm14 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM3 16h3.2a3 3 0 0 1 5.6 0H21v2h-9.2a3 3 0 0 1-5.6 0H3zm6 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <!-- 화면 1: 내 식재료 -->
+    <section id="viewList" class="view active">
+      <button id="urgentBar" class="urgent-bar hidden"></button>
+      <ul id="itemList" class="item-list"></ul>
+      <div id="emptyList" class="empty hidden">
+        <p class="big">냉장고가 비어 있어요</p>
+        <p>아래 <b>카메라 버튼</b>을 눌러<br />식재료를 찍어 등록하세요</p>
+      </div>
+    </section>
+
+    <!-- 화면 2: 추천 레시피 -->
+    <section id="viewRecipe" class="view">
+      <div id="recipeHead" class="recipe-head"></div>
+      <div id="recipeBody"></div>
+    </section>
+  </main>
+
+  <!-- 배너 광고 영역 -->
+  <div id="bottomStrip" class="bottom-strip"><span class="strip-placeholder">광고 영역</span></div>
+
+  <!-- 하단 내비게이션 (탭 2개 + 카메라) -->
+  <nav class="bottom-nav">
+    <button class="tab active" data-view="viewList">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 2v6h10V4zm0 8v8h10v-8zm2-6h2v3H9zm0 8h2v4H9z"/></svg>
+      <span>내 식재료</span>
+    </button>
+    <button id="btnCamera" class="fab" aria-label="사진 찍어 등록">
+      <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 14.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>
+    </button>
+    <button class="tab" data-view="viewRecipe">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M21.6 7.2a2.6 2.6 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.6 2.6 0 0 0 2.4 7.2 27 27 0 0 0 2 12a27 27 0 0 0 .4 4.8 2.6 2.6 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.6 2.6 0 0 0 1.8-1.8A27 27 0 0 0 22 12a27 27 0 0 0-.4-4.8zM10 15V9l5.2 3z"/></svg>
+      <span>추천 레시피</span>
+    </button>
+  </nav>
+
+  <!-- 카메라 / 등록 화면 -->
+  <div id="camera" class="overlay hidden">
+    <div class="cam-stage">
+      <video id="camVideo" playsinline autoplay muted></video>
+      <img id="camPhoto" class="hidden" alt="촬영한 사진" />
+      <button id="camClose" class="cam-close" aria-label="닫기">&times;</button>
+    </div>
+    <!-- 1단계: 촬영 -->
+    <div id="camShootBar" class="cam-bar">
+      <button id="camShutter" class="shutter" aria-label="촬영"></button>
+    </div>
+    <!-- 2단계: 이름 입력 + 날짜 버튼 누르면 바로 저장 -->
+    <div id="camForm" class="cam-form hidden">
+      <input id="inName" type="text" placeholder="재료 이름 (예: 우유, 계란)" list="ingredientList" autocomplete="off" />
+      <datalist id="ingredientList"></datalist>
+      <p class="hint">유통기한까지 남은 기간을 누르면 바로 저장돼요</p>
+      <div class="date-grid">
+        <button class="date-chip" data-days="1">1일</button>
+        <button class="date-chip" data-days="3">3일</button>
+        <button class="date-chip" data-days="5">5일</button>
+        <button class="date-chip" data-days="7">1주</button>
+        <button class="date-chip" data-days="14">2주</button>
+        <button class="date-chip" data-days="30">1달</button>
+        <button class="date-chip" data-days="90">3달</button>
+        <label class="date-chip pick">날짜선택<input id="inDate" type="date" /></label>
+      </div>
+      <button id="camRetake" class="link-btn">다시 찍기</button>
+    </div>
+    <input id="fileFallback" type="file" accept="image/*" capture="environment" class="hidden" />
+  </div>
+
+  <!-- 상세 시트 -->
+  <div id="sheet" class="sheet-wrap hidden">
+    <div class="sheet">
+      <img id="sheetPhoto" alt="" />
+      <h2 id="sheetName"></h2>
+      <p id="sheetDate"></p>
+      <div class="sheet-actions">
+        <button id="sheetDone" class="btn primary">다 먹었어요 (삭제)</button>
+        <button id="sheetRecipe" class="btn">이 재료로 레시피 보기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 설정 시트 -->
+  <div id="settings" class="sheet-wrap hidden">
+    <div class="sheet">
+      <h2>설정</h2>
+      <button id="btnNotify" class="btn primary">알림 켜기</button>
+      <p id="notifyState" class="small"></p>
+      <label class="small">유튜브 API 키 (선택, 넣으면 인기 영상이 앱 안에 바로 보여요)
+        <input id="inApiKey" type="text" placeholder="AIza..." />
+      </label>
+      <button id="btnSaveKey" class="btn">저장</button>
+      <p class="small muted">유통기한 5일 전 오전 9시에 알려드려요.</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="notify-core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
