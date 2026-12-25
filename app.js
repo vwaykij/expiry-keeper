@@ -46,7 +46,14 @@
     history.pushState({ layer: id }, '');
     if (id === '#camera') hideNativeBanner();
   }
-  function closeLayer() { if (layer) history.back(); }
+  // 닫힌 뒤(popstate 처리까지) 이어서 다음 화면을 열 수 있도록 Promise 반환
+  function closeLayer() {
+    if (!layer) return Promise.resolve();
+    return new Promise((r) => {
+      window.addEventListener('popstate', () => setTimeout(r, 0), { once: true });
+      history.back();
+    });
+  }
   window.addEventListener('popstate', () => {
     ['#camera', '#sheet', '#settings', '#voice'].forEach((s) => $(s).classList.add('hidden'));
     if (layer === '#camera') { stopStream(); stopListening(); showNativeBanner(); }
@@ -286,10 +293,17 @@
       openLayer('#voice');
     }
     let cands;
-    try { cands = await listen(); } catch (e) { if (layer === '#voice') closeLayer(); listening = false; voiceError(e); if (e.message === 'unsupported') openManual(''); return; }
-    if (layer === '#voice') closeLayer();
-    if (!listening) return; // 사용자가 취소
+    try { cands = await listen(); } catch (e) {
+      listening = false;
+      if (layer === '#voice') await closeLayer();
+      voiceError(e);
+      if (e.message === 'unsupported') openManual('');
+      return;
+    }
+    const cancelled = !listening; // 듣는 중에 바깥/뒤로가기로 취소
     listening = false;
+    if (layer === '#voice') await closeLayer();
+    if (cancelled) return;
     const { text, items: parsed } = self.VoiceParse.best(cands);
     if (!parsed.length) { toast(text ? `"${text}" 재료를 못 찾았어요. 다시 말씀해 주세요` : '말씀이 들리지 않았어요. 다시 눌러주세요', 3000); return; }
     const ready = parsed.filter((x) => x.expiry);
@@ -303,7 +317,7 @@
       toast(`${label} 저장!`, 4500, { label: '되돌리기', fn: () => undoItems(saved) });
     }
     // 기간을 말하지 않은 재료는 기간 버튼 화면으로 (1번 더 누르면 저장)
-    if (pending.length) setTimeout(() => openManual(pending[0].name || ''), saved.length ? 600 : 0);
+    if (pending.length) openManual(pending[0].name || '');
   });
 
   async function undoItems(list) {
