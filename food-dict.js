@@ -142,7 +142,8 @@
     const words = new Set(raw.split(/[^0-9a-z가-힣]+/).filter(Boolean));
     let best = null, score = 0;
     for (const it of ITEMS) for (const k of it.keys) {
-      if (k.length < 2 && !words.has(k)) continue;
+      // 한 글자 키워드(국, 무, 배, 감 등)는 글자 인식이 "국 산 콩"처럼 띄어 읽을 때 오인식되므로 제외
+      if (k.length < 2) continue;
       if (!joined.includes(k)) continue;
       // 2글자 이하 한글 키워드는 단독 단어거나 자주 쓰는 이름일 때만 (예: "파" 오인식 방지)
       if (k.length <= 2 && !words.has(k) && !SHORT_OK.has(k)) continue;
