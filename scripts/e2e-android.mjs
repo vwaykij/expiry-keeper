@@ -1,6 +1,6 @@
 // 안드로이드 에뮬레이터 실기 테스트: 설치된 앱의 WebView에 DevTools로 접속해 실제 동작을 확인
 import { execSync } from 'node:child_process';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 
 const PKG = 'com.vway.expirykeeper';
 const OUT = 'e2e-out';
@@ -11,6 +11,10 @@ const results = [];
 const logs = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${detail}`); };
 const shot = (name) => sh(`adb exec-out screencap -p > ${OUT}/${name}.png`);
+
+// 에뮬레이터 자체 '응답 없음' 창이 화면을 가리지 않게
+sh('adb shell settings put global hide_error_dialogs 1');
+const closeSysDialogs = () => sh('adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
 
 // 1) WebView DevTools 소켓 찾기
 let sock;
@@ -160,6 +164,8 @@ try {
   const topAct = () => sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).split('\n')[0];
   const ensureFront = async () => { if (!topAct().includes(PKG + '/')) { sh(`adb shell am start -n ${PKG}/.MainActivity`); await sleep(2500); } return topAct().includes(PKG + '/'); };
   const tapEl = async (id) => {
+    closeSysDialogs();
+    await sleep(500);
     const r = await ev(`const e = document.getElementById('${id}').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2, ih: innerHeight, dpr: devicePixelRatio };`);
     const size = sh('adb shell wm size').match(/(\d+)x(\d+)/g).pop().split('x').map(Number);
     let top = 0;
@@ -182,8 +188,8 @@ try {
   await sleep(2000);
   check('사진 선택 취소 → 앱으로 돌아옴', topAct().includes(PKG + '/'), topAct());
   await ensureFront();
-  let bananaB64 = '';
-  try { const r = await fetch('https://upload.wikimedia.org/wikipedia/commons/thumb/8/8a/Banana-Single.jpg/400px-Banana-Single.jpg', { headers: { 'User-Agent': 'expiry-keeper-e2e/1.0 (ijkim@vwaycorp.com)' } }); if (r.ok) bananaB64 = Buffer.from(await r.arrayBuffer()).toString('base64'); } catch { /* */ }
+  // 실제 바나나 사진 (저장소에 넣어 둔 파일)
+  const bananaB64 = existsSync('scripts/test-banana.jpg') ? readFileSync('scripts/test-banana.jpg').toString('base64') : '';
   // 10-2) 여러 장 한꺼번에 → 자동 분석/분류 → 자동 저장 → 확인 화면
   await ev(`const mk = (draw) => { const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 1200); draw(x); return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); };
     const tofu = await mk((x) => { x.fillStyle = '#222'; x.font = 'bold 88px sans-serif'; x.fillText('국산콩 두부', 120, 300); x.font = '36px sans-serif'; x.fillText('제조일자 2026.12.20', 120, 900); x.fillText('소비기한 2027.01.20 까지', 120, 960); });
