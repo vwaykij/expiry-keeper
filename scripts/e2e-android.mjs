@@ -156,14 +156,32 @@ try {
   const pend2 = await ev(`return (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map(n => n.id);`);
   check('삭제 + 알림 예약 취소', left === 0 && saved[0] && !pend2.includes(saved[0].nid), `남은 재료 ${left}, 예약 ${JSON.stringify(pend2)}`);
 
-  // 10) 사진 올리기: 버튼 → 시스템 사진 선택기
-  await ev(`document.getElementById('btnGallery').click(); return 1;`);
-  await sleep(3000);
-  const picker = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`);
-  check('사진 버튼 → 사진 선택 화면 열림', !picker.includes(PKG + '/'), picker.split('\n')[0]);
+  // 10) 사진 올리기: 실제 손가락 탭 → 시스템 사진 선택기 (JS click은 사용자 동작이 아니라 안드로이드가 막음)
+  const topAct = () => sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).split('\n')[0];
+  const ensureFront = async () => { if (!topAct().includes(PKG + '/')) { sh(`adb shell am start -n ${PKG}/.MainActivity`); await sleep(2500); } return topAct().includes(PKG + '/'); };
+  const tapEl = async (id) => {
+    const r = await ev(`const e = document.getElementById('${id}').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2, ih: innerHeight, dpr: devicePixelRatio };`);
+    const size = sh('adb shell wm size').match(/(\d+)x(\d+)/g).pop().split('x').map(Number);
+    let top = 0;
+    try {
+      sh('adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1'); const xml = sh('adb shell cat /sdcard/ui.xml');
+      const m = xml.match(/class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+      if (m) top = Number(m[2]); else top = size[1] - Math.round(r.ih * r.dpr);
+    } catch { top = size[1] - Math.round(r.ih * r.dpr); }
+    const X = Math.round(r.x * r.dpr), Y = Math.round(top + r.y * r.dpr);
+    sh(`adb shell input tap ${X} ${Y}`);
+    return `${X},${Y} (webview top ${top})`;
+  };
+  const front1 = await ensureFront();
+  const at1 = await tapEl('btnGallery');
+  await sleep(3500);
+  const picker = topAct();
+  check('사진 버튼(실제 탭) → 사진 선택 화면 열림', front1 && !picker.includes(PKG + '/'), at1 + ' / ' + picker);
   shot('8_gallery_picker');
   sh('adb shell input keyevent 4');
   await sleep(2000);
+  check('사진 선택 취소 → 앱으로 돌아옴', topAct().includes(PKG + '/'), topAct());
+  await ensureFront();
   // 사진을 골랐을 때와 같은 입력을 넣어 기간 버튼까지 진행
   await ev(`const c = document.createElement('canvas'); c.width = 300; c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#f59e0b'; x.fillRect(0, 0, 300, 200);
     const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); const dt = new DataTransfer(); dt.items.add(new File([b], 'g.jpg', { type: 'image/jpeg' }));
@@ -183,14 +201,19 @@ try {
   const parsed = await ev(`return self.VoiceParse.parse('우유 3일, 두부 다음 주').map((x) => x.name + ':' + x.expiry);`);
   check('음성 문장 해석 (앱 안)', parsed.length === 2 && parsed[0].startsWith('우유:') && parsed[1].startsWith('두부:'), parsed.join(', '));
   if (sr.a && sr.a.available) {
-    await ev(`document.getElementById('btnVoice').click(); return 1;`);
+    const front2 = await ensureFront();
+    const at2 = await tapEl('btnVoice');
     await sleep(3500);
-    const top = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`);
+    const top = topAct();
     shot('10_voice');
-    const listeningNow = await ev(`return (await Capacitor.Plugins.SpeechRecognition.isListening().catch(() => ({ listening: false }))).listening;`).catch(() => false);
-    check('음성 버튼 → 듣기 시작', !top.includes(PKG + '/') || listeningNow, top.split('\n')[0]);
+    const layerOpen = await ev(`return !document.getElementById('voice').classList.contains('hidden');`).catch(() => null);
+    check('음성 버튼(실제 탭) → 음성 인식 창 열림', front2 && !top.includes(PKG + '/'), at2 + ' / ' + top + ' / layer ' + layerOpen);
     sh('adb shell input keyevent 4');
-    await sleep(2000);
+    await sleep(2500);
+    const back = topAct();
+    const layerAfter = await ev(`return !document.getElementById('voice').classList.contains('hidden');`).catch(() => null);
+    shot('11_voice_cancel');
+    check('음성 창 취소 → 앱으로 돌아오고 듣기 화면 닫힘', back.includes(PKG + '/') && layerAfter === false, back + ' / layer ' + layerAfter);
   } else {
     results.push({ name: '음성 인식 엔진 (에뮬레이터에는 없음, 실제 폰 확인 필요)', ok: true, detail: JSON.stringify(sr.a) });
   }
