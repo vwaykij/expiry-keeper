@@ -23,9 +23,16 @@
   let swReg = null;
 
   // ---------------- 공통 UI ----------------
-  function toast(msg, ms = 2200) {
+  function toast(msg, ms = 2200, action) {
     const t = $('#toast');
     t.textContent = msg;
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-btn';
+      b.textContent = action.label;
+      b.addEventListener('click', () => { t.classList.add('hidden'); action.fn(); });
+      t.appendChild(b);
+    }
     t.classList.remove('hidden');
     clearTimeout(toast._t);
     toast._t = setTimeout(() => t.classList.add('hidden'), ms);
@@ -41,8 +48,9 @@
   }
   function closeLayer() { if (layer) history.back(); }
   window.addEventListener('popstate', () => {
-    ['#camera', '#sheet', '#settings'].forEach((s) => $(s).classList.add('hidden'));
-    if (layer === '#camera') { stopStream(); showNativeBanner(); }
+    ['#camera', '#sheet', '#settings', '#voice'].forEach((s) => $(s).classList.add('hidden'));
+    if (layer === '#camera') { stopStream(); stopListening(); showNativeBanner(); }
+    if (layer === '#voice') stopListening();
     layer = null;
   });
   document.querySelectorAll('.sheet-wrap').forEach((w) =>
@@ -54,7 +62,7 @@
     window.scrollTo(0, 0);
     if (id === 'viewRecipe') renderRecipes();
   }
-  document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchView(t.dataset.view)));
+  document.querySelectorAll('.tab[data-view]').forEach((t) => t.addEventListener('click', () => switchView(t.dataset.view)));
 
   // ---------------- 목록 ----------------
   async function load() {
@@ -136,6 +144,7 @@
     photoBlob = null;
     camPhoto.classList.add('hidden');
     camPhoto.removeAttribute('src');
+    $('#camNoPhoto').classList.add('hidden');
     video.classList.remove('hidden');
     $('#camShootBar').classList.remove('hidden');
     $('#camForm').classList.add('hidden');
@@ -200,6 +209,142 @@
     showForm();
   });
 
+  // ---------------- 사진 올리기 (사진 → 사진 선택 → 기간 버튼 = 3번) ----------------
+  $('#btnGallery').addEventListener('click', () => $('#galleryInput').click());
+  $('#galleryInput').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (!/^image\//.test(f.type || 'image/')) { toast('사진 파일만 올릴 수 있어요'); return; }
+    resetCamera();
+    photoBlob = await shrink(f);
+    camPhoto.src = URL.createObjectURL(photoBlob);
+    camPhoto.classList.remove('hidden');
+    video.classList.add('hidden');
+    if (layer !== '#camera') openLayer('#camera');
+    showForm();
+  });
+
+  // ---------------- 음성 등록 (음성 → 말하기 = 1번, 기간을 안 말하면 +1번) ----------------
+  const SpeechNative = isNative ? Plug.SpeechRecognition : null;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recog = null;
+  let listening = false;
+
+  function stopListening() {
+    listening = false;
+    if (recog) { try { recog.abort(); } catch (e) { /* */ } recog = null; }
+    if (SpeechNative) SpeechNative.stop().catch(() => {});
+  }
+
+  // 음성을 듣고 인식 후보 문장들을 돌려줌
+  async function listen() {
+    if (SpeechNative) {
+      const av = await SpeechNative.available().catch(() => ({ available: false }));
+      if (!av.available) throw new Error('unsupported');
+      let p = await SpeechNative.checkPermissions().catch(() => ({}));
+      if (p.speechRecognition !== 'granted') p = await SpeechNative.requestPermissions().catch(() => ({}));
+      if (p.speechRecognition !== 'granted') throw new Error('denied');
+      const r = await SpeechNative.start({ language: 'ko-KR', maxResults: 3, prompt: '예) 우유 3일, 두부 다음 주', partialResults: false, popup: true });
+      return (r && r.matches) || [];
+    }
+    if (!SR) throw new Error('unsupported');
+    return new Promise((resolve, reject) => {
+      const r = new SR();
+      recog = r;
+      r.lang = 'ko-KR';
+      r.interimResults = true;
+      r.maxAlternatives = 3;
+      r.continuous = false;
+      let finals = [];
+      r.onresult = (e) => {
+        const res = e.results[e.results.length - 1];
+        $('#voiceLive').textContent = `"${res[0].transcript}"`;
+        if (res.isFinal) finals = Array.from(res).map((a) => a.transcript);
+      };
+      r.onerror = (e) => reject(new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'denied' : e.error || 'error'));
+      r.onend = () => { recog = null; resolve(finals); };
+      try { r.start(); } catch (e) { reject(e); }
+    });
+  }
+
+  function voiceError(e) {
+    const m = e && e.message;
+    if (m === 'aborted') return;
+    if (m === 'unsupported') toast('이 기기는 음성 인식을 지원하지 않아요. 키보드의 마이크 버튼을 이용해 주세요', 3500);
+    else if (m === 'denied') toast('마이크 권한을 허용해 주세요', 3000);
+    else if (m === 'no-speech') toast('말씀이 들리지 않았어요. 다시 눌러주세요');
+    else toast('음성 인식에 실패했어요. 다시 눌러주세요');
+  }
+
+  // 하단 "음성" 버튼: 말한 재료를 바로 저장 (여러 개 가능)
+  $('#btnVoice').addEventListener('click', async () => {
+    if (listening) return;
+    listening = true;
+    if (!SpeechNative) {
+      $('#voiceLive').textContent = '예) "우유 3일", "두부 다음 주", "계란 1월 10일까지"';
+      openLayer('#voice');
+    }
+    let cands;
+    try { cands = await listen(); } catch (e) { if (layer === '#voice') closeLayer(); listening = false; voiceError(e); if (e.message === 'unsupported') openManual(''); return; }
+    if (layer === '#voice') closeLayer();
+    if (!listening) return; // 사용자가 취소
+    listening = false;
+    const { text, items: parsed } = self.VoiceParse.best(cands);
+    if (!parsed.length) { toast(text ? `"${text}" 재료를 못 찾았어요. 다시 말씀해 주세요` : '말씀이 들리지 않았어요. 다시 눌러주세요', 3000); return; }
+    const ready = parsed.filter((x) => x.expiry);
+    const pending = parsed.filter((x) => !x.expiry);
+    const saved = [];
+    for (const x of ready) saved.push(await createItem(x.name || NONAME, x.expiry, null));
+    if (saved.length) {
+      switchView('viewList');
+      await load();
+      const label = saved.map((it) => `${it.name}(${dLabel(daysLeft(it.expiry))})`).join(', ');
+      toast(`${label} 저장!`, 4500, { label: '되돌리기', fn: () => undoItems(saved) });
+    }
+    // 기간을 말하지 않은 재료는 기간 버튼 화면으로 (1번 더 누르면 저장)
+    if (pending.length) setTimeout(() => openManual(pending[0].name || ''), saved.length ? 600 : 0);
+  });
+
+  async function undoItems(list) {
+    for (const it of list) { await store.del(it.id); cancelNative(it); }
+    await load();
+    toast('되돌렸어요');
+  }
+
+  // 사진 없이 이름+기간만 고르는 화면
+  function openManual(name) {
+    resetCamera();
+    video.classList.add('hidden');
+    $('#camNoPhoto').classList.remove('hidden');
+    $('#inName').value = name;
+    openLayer('#camera');
+    $('#camShootBar').classList.add('hidden');
+    $('#camForm').classList.remove('hidden');
+    if (!name) $('#inName').focus();
+  }
+
+  // 등록 화면의 마이크: 이름(+기간)을 말로 입력, 기간까지 말하면 바로 저장
+  $('#btnNameMic').addEventListener('click', async () => {
+    if (listening) return;
+    listening = true;
+    const btn = $('#btnNameMic');
+    btn.classList.add('on');
+    $('#inName').placeholder = '듣고 있어요... 예) 우유 3일';
+    let cands;
+    try { cands = await listen(); } catch (e) { voiceError(e); cands = null; }
+    btn.classList.remove('on');
+    $('#inName').placeholder = '재료 이름 (예: 우유, 계란)';
+    const wasListening = listening;
+    listening = false;
+    if (!cands || !wasListening || layer !== '#camera') return;
+    const { text, items: parsed } = self.VoiceParse.best(cands);
+    const first = parsed[0];
+    if (!first) { if (text) $('#inName').value = text.trim(); return; }
+    if (first.name) $('#inName').value = first.name;
+    if (first.expiry) saveItem(first.expiry);
+  });
+
   function shrink(file) {
     return new Promise((resolve) => {
       const img = new Image();
@@ -234,22 +379,28 @@
     // 촬영 직후 toBlob이 아직 안 끝났으면 잠깐 대기
     for (let i = 0; i < 20 && !photoBlob && camPhoto.src; i++) await new Promise((r) => setTimeout(r, 50));
     const name = $('#inName').value.trim() || NONAME;
-    const item = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      nid: Math.floor(Math.random() * 2000000000) + 1,
-      name,
-      expiry,
-      photo: photoBlob,
-      createdAt: Date.now(),
-      notified: false,
-    };
-    try { await store.put(item); } catch (e) { saving = false; toast('저장에 실패했어요. 다시 눌러주세요'); return; }
-    rememberName(name);
-    scheduleNative(item);
+    try { await createItem(name, expiry, photoBlob); } catch (e) { saving = false; toast('저장에 실패했어요. 다시 눌러주세요'); return; }
     closeLayer();
     switchView('viewList');
     await load();
     toast(`${name} 저장! (${dLabel(daysLeft(expiry))})`);
+  }
+
+  async function createItem(name, expiry, photo) {
+    const item = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      nid: Math.floor(Math.random() * 2000000000) + 1,
+      name,
+      expiry,
+      photo: photo || null,
+      createdAt: Date.now(),
+      notified: false,
+    };
+    await store.put(item);
+    askPermission();
+    rememberName(name);
+    scheduleNative(item);
+    return item;
   }
 
   // 재료 이름 자동완성

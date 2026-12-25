@@ -99,7 +99,7 @@ main { padding: 0 16px calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 7;
   height: calc(var(--nav-h) + var(--safe-b)); padding-bottom: var(--safe-b);
-  display: grid; grid-template-columns: 1fr 96px 1fr; align-items: center;
+  display: grid; grid-template-columns: 1fr 1fr 84px 1fr 1fr; align-items: center;
   background: #fff; border-top: 1px solid #e5e7eb;
 }
 .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #9ca3af; font-size: 13px; font-weight: 600; height: 100%; justify-content: center; }
@@ -115,6 +115,24 @@ main { padding: 0 16px calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px
 .overlay { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; }
 .cam-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .cam-stage video, .cam-stage img { width: 100%; height: 100%; object-fit: cover; }
+.cam-nophoto { color: #9ca3af; font-size: 16px; }
+.tab.add { color: var(--green-d); }
+.name-row { position: relative; }
+.name-row input[type=text] { padding-right: 56px !important; }
+.name-mic {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: #f0fdf4; color: var(--green-d);
+}
+.name-mic.on { background: var(--red); color: #fff; animation: pulse 1s infinite; }
+.voice-sheet { text-align: center; padding-top: 28px; }
+.mic-pulse {
+  width: 96px; height: 96px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--green); color: #fff; animation: pulse 1.2s infinite;
+}
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.5); } 70% { box-shadow: 0 0 0 22px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
+.voice-title { font-size: 22px; font-weight: 800; color: var(--text) !important; margin: 0 0 6px !important; }
+.voice-live { font-size: 17px; color: var(--text) !important; min-height: 48px; }
 .cam-close {
   position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); right: 12px;
   width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; font-size: 32px; line-height: 1;
@@ -156,6 +174,7 @@ main { padding: 0 16px calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px
 .small { font-size: 14px; }
 .muted { color: var(--muted); }
 
+.toast-btn { margin-left: 12px; color: #86efac; font-weight: 800; text-decoration: underline; }
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 50;
   bottom: calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px);
