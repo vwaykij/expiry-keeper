@@ -182,16 +182,43 @@ try {
   await sleep(2000);
   check('사진 선택 취소 → 앱으로 돌아옴', topAct().includes(PKG + '/'), topAct());
   await ensureFront();
-  // 사진을 골랐을 때와 같은 입력을 넣어 기간 버튼까지 진행
-  await ev(`const c = document.createElement('canvas'); c.width = 300; c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#f59e0b'; x.fillRect(0, 0, 300, 200);
-    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); const dt = new DataTransfer(); dt.items.add(new File([b], 'g.jpg', { type: 'image/jpeg' }));
+  // 10-2) 여러 장 한꺼번에 → 자동 분석/분류 → 자동 저장 → 확인 화면
+  await ev(`const mk = (draw) => { const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 1200); draw(x); return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); };
+    const tofu = await mk((x) => { x.fillStyle = '#222'; x.font = 'bold 88px sans-serif'; x.fillText('국산콩 두부', 120, 300); x.font = '36px sans-serif'; x.fillText('제조일자 2026.12.20', 120, 900); x.fillText('소비기한 2027.01.20 까지', 120, 960); });
+    const milk = await mk((x) => { x.fillStyle = '#1d4ed8'; x.font = 'bold 120px sans-serif'; x.fillText('서울우유', 170, 330); x.fillStyle = '#111'; x.font = 'bold 40px monospace'; x.fillText('2027.01.18 까지', 230, 950); });
+    let banana; try { banana = await (await fetch('https://upload.wikimedia.org/wikipedia/commons/8/8a/Banana-Single.jpg')).blob(); } catch { banana = await mk((x) => { x.fillStyle = '#facc15'; x.fillRect(200, 300, 500, 300); }); }
+    const dt = new DataTransfer(); [['a.jpg', tofu], ['b.jpg', milk], ['c.jpg', banana]].forEach(([n, b]) => dt.items.add(new File([b], n, { type: 'image/jpeg' })));
     const i = document.getElementById('galleryInput'); i.files = dt.files; i.dispatchEvent(new Event('change')); return 1;`);
-  const gForm = await waitFor(`!document.getElementById('camForm').classList.contains('hidden') && !!document.getElementById('camPhoto').getAttribute('src')`, 8000);
-  shot('9_gallery_form');
-  await ev(`document.getElementById('inName').value = '치즈'; document.querySelector('.date-chip[data-days="7"]').click(); return 1;`);
+  const revOpen = await waitFor(`!document.getElementById('review').classList.contains('hidden')`, 8000);
+  check('여러 장 올리기 → 분석 화면 열림', revOpen);
+  const revDone = await waitFor(`/저장했어요/.test(document.getElementById('revTitle').textContent)`, 240000);
+  const rows = await ev(`return [...document.querySelectorAll('.rev-item:not(.hidden)')].map((li) => [li.querySelector('.rev-name').value, li.querySelector('.rev-cat').textContent, li.querySelector('.rev-date').value, li.querySelector('.rev-tag').textContent]);`);
+  shot('9_review');
+  check('자동 분석 완료 + 자동 저장 (3장)', revDone && (await ev(`return (await self.ExpiryCore.store.all()).length;`)) >= 3, JSON.stringify(rows));
+  const localModel = await ev(`return performance.getEntriesByType('resource').some((e) => /models\\/mobilenet\\/model\\.json/.test(e.name) && e.name.startsWith(location.origin));`);
+  check('사물 인식 모델: 앱 안 파일 사용 (오프라인 가능)', localModel);
+  check('포장지 글자 → 두부 + 날짜 2027-01-20', rows.some((r) => r[0] === '두부' && r[2] === '2027-01-20'), JSON.stringify(rows[0]));
+  check('포장지 날짜만 → 2027-01-18', rows.some((r) => r[2] === '2027-01-18'), JSON.stringify(rows[1]));
+  check('사진 인식 → 바나나/과일', rows.some((r) => r[0] === '바나나' && r[1] === '과일'), JSON.stringify(rows[2]));
+  // 글로 고치기 명령
+  await ev(`const i = document.getElementById('revCmdIn'); i.value = '2번은 우유, 3번 2주'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1;`);
   await sleep(1500);
-  const g2 = await ev(`return (await self.ExpiryCore.store.all()).map((i) => [i.name, i.photo ? i.photo.size : 0]);`);
-  check('사진 올리기 → 기간 버튼 → 저장', gForm && g2.some((x) => x[0] === '치즈' && x[1] > 500), JSON.stringify(g2));
+  const after = await ev(`return (await self.ExpiryCore.store.all()).map((i) => i.name + '/' + i.cat + '/' + i.expiry);`);
+  check('글/음성 명령으로 고치기 ("2번은 우유, 3번 2주")', after.some((x) => x.startsWith('우유/유제품/2027-01-18')), JSON.stringify(after));
+  shot('9_review_fixed');
+  await ev(`document.getElementById('revDone').click(); return 1;`);
+  await sleep(1500);
+  // 레시피: 재료 체크해서 추천
+  await ev(`document.querySelector('.tab[data-view="viewRecipe"]').click(); return 1;`);
+  await sleep(1000);
+  const chips1 = await ev(`return [...document.querySelectorAll('.pick-chip')].map((b) => (b.classList.contains('on') ? '+' : '-') + b.dataset.name);`);
+  await ev(`const b = [...document.querySelectorAll('.pick-chip')].find((b) => !b.classList.contains('on')); if (b) b.click(); return 1;`);
+  await sleep(800);
+  const recipeQ = await ev(`return [...document.querySelectorAll('#recipeBody .yt-link div, #recipeBody h3')].map((e) => e.firstChild.textContent.trim());`);
+  const chips2 = await ev(`return [...document.querySelectorAll('.pick-chip')].map((b) => (b.classList.contains('on') ? '+' : '-') + b.dataset.name);`);
+  shot('9_recipe_pick');
+  check('레시피: 재료 체크하면 추천이 바뀜', chips1.length >= 2 && chips2.filter((x) => x[0] === '+').length > chips1.filter((x) => x[0] === '+').length && recipeQ.length > 0, JSON.stringify({ chips1, chips2, recipeQ }));
+  await ev(`document.querySelector('.tab[data-view="viewList"]').click(); return 1;`);
 
   // 11) 음성 등록
   const sr = await ev(`const S = Capacitor.Plugins.SpeechRecognition; if (!S) return { plugin: false };
