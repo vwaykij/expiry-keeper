@@ -24,7 +24,8 @@ sh(`adb forward tcp:9222 localabstract:${sock}`);
 
 let target;
 for (let i = 0; i < 20 && !target; i++) {
-  try { target = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.type === 'page'); } catch { /* 대기 */ }
+  // 광고 WebView도 같은 프로세스에 있어서 앱 페이지(https://localhost)만 고름
+  try { target = (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.type === 'page' && /^https?:\/\/localhost/.test(t.url)); } catch { /* 대기 */ }
   if (!target) await sleep(1500);
 }
 const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -50,6 +51,7 @@ const ev = async (body) => {
 };
 const waitFor = async (cond, ms = 10000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await ev(`return !!(${cond});`)) return true; await sleep(300); } return false; };
 await send('Runtime.enable');
+await waitFor(`window.Capacitor && self.ExpiryCore`, 20000);
 
 try {
   // 2) 네이티브 환경
