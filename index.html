@@ -26,7 +26,7 @@
       <ul id="itemList" class="item-list"></ul>
       <div id="emptyList" class="empty hidden">
         <p class="big">냉장고가 비어 있어요</p>
-        <p>아래 <b>카메라</b>로 찍거나, <b>사진</b>을 올리거나,<br /><b>음성</b>으로 "우유 3일"처럼 말해 등록하세요</p>
+        <p>아래 <b>카메라</b>로 찍거나, <b>사진</b>을 여러 장 한꺼번에 올리거나,<br /><b>음성</b>으로 "우유 3일"처럼 말해 등록하세요</p>
       </div>
     </section>
 
@@ -84,6 +84,8 @@
         </button>
       </div>
       <datalist id="ingredientList"></datalist>
+      <p id="camAiState" class="ai-state hidden"></p>
+      <button id="camSuggest" class="suggest hidden"></button>
       <p class="hint">남은 기간을 누르면 바로 저장돼요 (마이크로 "우유 3일"처럼 말해도 돼요)</p>
       <div class="date-grid">
         <button class="date-chip" data-days="1">1일</button>
@@ -99,7 +101,29 @@
     </div>
     <input id="fileFallback" type="file" accept="image/*" capture="environment" class="hidden" />
   </div>
-  <input id="galleryInput" type="file" accept="image/*" class="hidden" />
+  <input id="galleryInput" type="file" accept="image/*" multiple class="hidden" />
+
+  <!-- 사진 여러 장 자동 분석 결과 (자동 저장 후 확인/수정) -->
+  <div id="review" class="overlay review hidden">
+    <header class="rev-head">
+      <h2 id="revTitle">사진 분석 중...</h2>
+      <p id="revSub" class="rev-sub">이름, 분류, 유통기한을 자동으로 찾아 저장해요</p>
+    </header>
+    <ol id="revList" class="rev-list"></ol>
+    <div class="rev-foot">
+      <p class="hint">틀린 건 이름이나 날짜를 눌러 고치거나, 마이크로 "2번은 두부, 3번 5일"처럼 말하세요</p>
+      <div class="name-row">
+        <input id="revCmdIn" type="text" enterkeyhint="done" placeholder="예) 2번은 두부, 3번 5일, 1번 삭제" autocomplete="off" />
+        <button id="revMic" class="name-mic" aria-label="말로 고치기">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3a5.3 5.3 0 0 1-10.6 0H5a7 7 0 0 0 6 6.9V21h2v-3.1a7 7 0 0 0 6-6.9z"/></svg>
+        </button>
+      </div>
+      <div class="rev-btns">
+        <button id="revUndo" class="btn">모두 취소</button>
+        <button id="revDone" class="btn primary">확인</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 음성 인식 중 화면 (웹) -->
   <div id="voice" class="sheet-wrap hidden">
@@ -119,6 +143,13 @@
       <img id="sheetPhoto" alt="" />
       <h2 id="sheetName"></h2>
       <p id="sheetDate"></p>
+      <div class="name-row sheet-fix">
+        <input id="sheetCmd" type="text" enterkeyhint="done" placeholder="고치기) 요거트, 5일, 1월 20일까지" list="ingredientList" autocomplete="off" />
+        <button id="sheetMic" class="name-mic" aria-label="말로 고치기">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3a5.3 5.3 0 0 1-10.6 0H5a7 7 0 0 0 6 6.9V21h2v-3.1a7 7 0 0 0 6-6.9z"/></svg>
+        </button>
+        <button id="sheetFix" class="name-go">고치기</button>
+      </div>
       <div class="sheet-actions">
         <button id="sheetDone" class="btn primary">다 먹었어요 (삭제)</button>
         <button id="sheetRecipe" class="btn">이 재료로 레시피 보기</button>
@@ -145,6 +176,8 @@
   <script src="config.js"></script>
   <script src="notify-core.js"></script>
   <script src="voice-parse.js"></script>
+  <script src="food-dict.js"></script>
+  <script src="food-ai.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -125,5 +125,88 @@
     return pick || { text: '', items: [] };
   }
 
-  g.VoiceParse = { parse, best };
+  // ---------- 수정 명령 ----------
+  // 예) "2번은 두부", "두 번째 3일", "세 번째 삭제", "우유를 요거트로 바꿔", "우유는 5일", "전부 1주", "마지막 거 빼"
+  // list: [{ name }]  →  { ops: [{ idx, op: 'rename'|'date'|'delete', name?, expiry? }], miss: [못 알아들은 부분] }
+  const ORD = { 첫: 1, 처음: 1, 한: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 네: 4, 넷: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+  const RE_ORD = /^(?:(\d{1,2})\s*(?:번째|번|째)|(첫|한|두|둘|세|셋|네|넷|다섯|여섯|일곱|여덟|아홉|열)\s*(?:번째|번\s*째|째)|(첫|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열)째|(처음|맨\s*앞|마지막|맨\s*끝|끝))\s*(?:에\s*있는\s*)?(?:거|것|꺼|사진|재료|칸)?\s*(?:은|는|이|가|을|를|도|의)?\s*/;
+  const RE_ALL = /^(?:전부|모두|다(?=\s|$)|전체|몽땅|싹\s*다)\s*(?:다(?=\s|$))?\s*(?:은|는|를|을)?\s*/;
+  const RE_DEL = /(삭제|빼\s*(?:줘|주세요|라)?$|빼$|지워|없애|제외|필요\s*없|취소)/;
+  const VERB = /\s*(?:으로|로)?\s*(?:바꿔\s*(?:줘|주세요)?|바꾸기|바꿔라|변경(?:해\s*(?:줘|주세요)?)?|수정(?:해\s*(?:줘|주세요)?)?|고쳐\s*(?:줘|주세요)?|해\s*(?:줘|주세요)?|할래|이야|야|이에요|예요|입니다|이다|맞아)\s*$/;
+  const squash = (s) => String(s || '').replace(/\s+/g, '');
+
+  function findByName(list, nm) {
+    const t = squash(nm);
+    if (!t) return -1;
+    let i = list.findIndex((x) => squash(x.name) === t);
+    if (i < 0) i = list.findIndex((x) => x.name && (squash(x.name).includes(t) || t.includes(squash(x.name))));
+    return i;
+  }
+
+  function command(text, list, now = new Date()) {
+    const ops = [], miss = [];
+    if (!text || !list || !list.length) return { ops, miss: text ? [text] : [] };
+    const clauses = String(text).replace(/\s+/g, ' ').trim().split(/\s*(?:,|，|그리고|그 다음|다음은)\s*/).filter(Boolean);
+    let lastIdx = null;
+    for (let c of clauses) {
+      c = c.replace(/^(?:(?:음+|어+|아+|그+|저+|저기|그러니까|그니까|그럼|아니|아니야)\s+)+/, '').trim();
+      let idxs = null;
+      let m = c.match(RE_ORD);
+      if (m) {
+        let n = m[1] ? Number(m[1]) : m[2] ? ORD[m[2]] : m[3] ? ORD[m[3]] : /마지막|끝/.test(m[4]) ? list.length : 1;
+        if (n >= 1 && n <= list.length) idxs = [n - 1];
+        c = c.slice(m[0].length).trim();
+      } else if ((m = c.match(RE_ALL)) && m[0].trim()) {
+        idxs = list.map((_, i) => i);
+        c = c.slice(m[0].length).trim();
+      }
+      // "우유를 요거트로 바꿔" / "우유 말고 요거트"
+      let rn = !idxs && (c.match(/^(.+?)\s*(?:을|를)\s+(.+?)\s*(?:으로|로)(?:\s+.*)?$/) || c.match(/^(.+?)\s+(?:말고|아니고|아니라|대신)\s+(.+)$/));
+      if (rn) {
+        const i = findByName(list, rn[1]);
+        if (i >= 0) {
+          const pr = parse(rn[2].replace(VERB, ''), now)[0];
+          if (pr && pr.expiry) { if (pr.name) ops.push({ idx: i, op: 'rename', name: pr.name }); ops.push({ idx: i, op: 'date', expiry: pr.expiry }); lastIdx = i; continue; }
+          const to = cleanName(rn[2].replace(VERB, ''));
+          if (to) { ops.push({ idx: i, op: 'rename', name: to }); lastIdx = i; continue; }
+        }
+      }
+      if (!idxs) {
+        // 문장 앞이 목록에 있는 이름이면 그 재료: "우유는 5일", "두부 삭제"
+        const head = c.match(/^(\S+?)(?:은|는|이|가|을|를|도)?(?:\s+|$)/);
+        const i = head ? findByName(list, head[1].replace(/(?:은|는|을|를)$/, '')) : -1;
+        if (i >= 0 && head && (RE_DEL.test(c) || parse(c.slice(head[0].length), now).some((x) => x.expiry))) {
+          idxs = [i];
+          c = c.slice(head[0].length).trim();
+        }
+      }
+      if (RE_DEL.test(c) && c.replace(RE_DEL, '').replace(/[줘요라\s]/g, '').length <= 4) {
+        const tgt = idxs || (lastIdx != null ? [lastIdx] : list.length === 1 ? [0] : null);
+        if (tgt) { tgt.forEach((i) => ops.push({ idx: i, op: 'delete' })); continue; }
+        miss.push(c); continue;
+      }
+      const body = c.replace(VERB, '').trim();
+      const r = parse(body, now);
+      const name = r.length ? r[0].name : null;
+      const expiry = (r.find((x) => x.expiry) || {}).expiry || null;
+      if (!name && !expiry) { if (c) miss.push(c); else if (idxs) miss.push(text); continue; }
+      let tgt = idxs;
+      if (!tgt && lastIdx != null && !name) tgt = [lastIdx];
+      if (!tgt && list.length === 1) tgt = [0];
+      if (!tgt) {
+        // 이름 없는(확인 필요) 재료부터 채움
+        const blank = list.findIndex((x, i) => !x.name && !ops.some((o) => o.idx === i && o.op === 'rename'));
+        if (blank >= 0 && name) tgt = [blank];
+      }
+      if (!tgt) { miss.push(c); continue; }
+      for (const i of tgt) {
+        if (name && tgt.length === 1) ops.push({ idx: i, op: 'rename', name: name.replace(/(?:으로|로)$/, (p, o, s) => (s.length - p.length >= 2 ? '' : p)) });
+        if (expiry) ops.push({ idx: i, op: 'date', expiry });
+      }
+      lastIdx = tgt.length === 1 ? tgt[0] : lastIdx;
+    }
+    return { ops, miss };
+  }
+
+  g.VoiceParse = { parse, best, command };
 })(self);

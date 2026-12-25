@@ -182,6 +182,65 @@ main { padding: 0 16px calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px
 }
 .loading { text-align: center; color: var(--muted); padding: 40px 0; }
 
+/* 목록 분류 */
+.item .date .cat { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 6px; background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 700; }
+
+/* 촬영 후 자동 분석 제안 */
+.ai-state { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.suggest {
+  display: block; width: 100%; margin-top: 10px; padding: 14px; border-radius: 12px;
+  background: var(--green); color: #fff; font-weight: 800; font-size: 16px;
+}
+.suggest:active { background: var(--green-d); }
+
+/* 여러 장 분석 결과 */
+.overlay.review { background: var(--bg); }
+.rev-head { padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px 6px; }
+.rev-head h2 { margin: 0; font-size: 22px; }
+.rev-sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.rev-list { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 8px 16px; }
+.rev-item { display: flex; align-items: center; gap: 10px; padding: 10px; margin-bottom: 8px; background: var(--card); border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.rev-no { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--green); color: #fff; font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+.rev-thumb { flex: none; width: 60px; height: 60px; border-radius: 10px; background: #e5e7eb; overflow: hidden; }
+.rev-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.rev-body { flex: 1; min-width: 0; }
+.rev-name { width: 100%; font-size: 17px; font-weight: 700; padding: 8px 10px; border-radius: 10px; border: 2px solid #e5e7eb; outline: none; }
+.rev-name:focus { border-color: var(--green); }
+.rev-name.need { border-color: var(--orange); background: #fff7ed; }
+.rev-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; }
+.rev-cat { color: #4338ca; background: #eef2ff; border-radius: 6px; padding: 2px 7px; font-weight: 700; }
+.rev-cat:empty { display: none; }
+.rev-date { font-size: 14px; padding: 4px 6px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; }
+.rev-tag { color: var(--muted); }
+.rev-tag.label { color: var(--green-d); font-weight: 700; }
+.rev-tag.user { color: #2563eb; font-weight: 700; }
+.rev-tag.busy { color: var(--orange); }
+.rev-del { flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--muted); font-size: 26px; line-height: 1; }
+.rev-foot { background: #fff; border-radius: 20px 20px 0 0; padding: 8px 16px calc(12px + var(--safe-b)); box-shadow: 0 -2px 10px rgba(0,0,0,.06); }
+.rev-foot .hint { margin: 6px 0 8px; }
+.rev-foot input[type=text] { width: 100%; font-size: 16px; padding: 14px; border-radius: 12px; border: 2px solid #e5e7eb; outline: none; }
+.rev-foot input[type=text]:focus { border-color: var(--green); }
+.rev-btns { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+
+/* 상세 시트 고치기 */
+.sheet-fix { margin-bottom: 12px; }
+.sheet .sheet-fix input[type=text] { margin-top: 0; padding: 12px 140px 12px 12px !important; }
+.sheet-fix .name-mic { right: 84px; }
+.name-go { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 40px; padding: 0 14px; border-radius: 10px; background: var(--green); color: #fff; font-weight: 800; font-size: 15px; }
+
+/* 레시피 재료 체크 */
+.pick-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.pick-head p small { display: block; font-size: 12px; }
+.pick-acts { display: flex; gap: 10px; flex: none; }
+.pick-acts .link-btn { margin: 2px 0 0; }
+.chip.pick-chip { display: inline-flex; align-items: center; gap: 4px; background: #f3f4f6; color: var(--muted); border: 2px solid transparent; padding: 7px 12px; font-size: 15px; }
+.chip.pick-chip small { font-weight: 600; font-size: 12px; opacity: .8; }
+.chip.pick-chip .ck { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 2px solid #cbd5e1; background: #fff; font-size: 12px; line-height: 1; }
+.chip.pick-chip.on { background: #dcfce7; color: var(--green-d); border-color: var(--green); }
+.chip.pick-chip.on .ck { background: var(--green); border-color: var(--green); color: #fff; }
+.chip.pick-chip.soon.on { background: #ffedd5; color: #c2410c; border-color: var(--orange); }
+.chip.pick-chip.soon.on .ck { background: var(--orange); border-color: var(--orange); }
+
 @media (min-width: 700px) {
   main, .top { max-width: 640px; margin: 0 auto; }
   .sheet, .cam-form { max-width: 640px; margin: 0 auto; }

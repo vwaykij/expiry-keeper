@@ -46,7 +46,7 @@
     $(id).classList.remove('hidden');
     layer = id;
     history.pushState({ layer: id }, '');
-    if (id === '#camera') hideNativeBanner();
+    if (id === '#camera' || id === '#review') hideNativeBanner();
   }
   // 닫힌 뒤(popstate 처리까지) 이어서 다음 화면을 열 수 있도록 Promise 반환
   function closeLayer() {
@@ -59,9 +59,10 @@
     return closing;
   }
   window.addEventListener('popstate', () => {
-    ['#camera', '#sheet', '#settings', '#voice'].forEach((s) => $(s).classList.add('hidden'));
-    if (layer === '#camera') { stopStream(); stopListening(); showNativeBanner(); }
-    if (layer === '#voice') stopListening();
+    ['#camera', '#sheet', '#settings', '#voice', '#review'].forEach((s) => $(s).classList.add('hidden'));
+    if (layer === '#camera') { stopStream(); stopListening(); showNativeBanner(); resetCamAI(); }
+    if (layer === '#voice' || layer === '#sheet') stopListening();
+    if (layer === '#review') { stopListening(); showNativeBanner(); load(); }
     layer = null;
   });
   document.querySelectorAll('.sheet-wrap').forEach((w) =>
@@ -99,7 +100,7 @@
       const li = document.createElement('li');
       li.innerHTML = `<button class="item">
           ${src ? `<img src="${src}" alt="" />` : `<div class="no-photo">${esc(it.name.slice(0, 2))}</div>`}
-          <div class="info"><div class="name">${esc(it.name)}</div><div class="date">${it.expiry.replace(/-/g, '.')} 까지</div></div>
+          <div class="info"><div class="name">${esc(it.name)}</div><div class="date">${catOf(it) ? `<span class="cat">${esc(catOf(it))}</span>` : ''}${it.expiry.replace(/-/g, '.')} 까지</div></div>
           <span class="badge ${cls}">${dLabel(d)}</span>
         </button>`;
       li.firstElementChild.addEventListener('click', () => openSheet(it, src));
@@ -120,9 +121,33 @@
     $('#sheetPhoto').classList.toggle('hidden', !src);
     $('#sheetName').textContent = it.name;
     const d = daysLeft(it.expiry);
-    $('#sheetDate').textContent = `유통기한 ${it.expiry.replace(/-/g, '.')} (${dLabel(d)})`;
+    $('#sheetDate').textContent = `${catOf(it) ? catOf(it) + ' · ' : ''}유통기한 ${it.expiry.replace(/-/g, '.')} (${dLabel(d)})`;
+    $('#sheetCmd').value = '';
+    if (!$('#sheet').classList.contains('hidden')) return;
     openLayer('#sheet');
   }
+
+  // 저장된 재료 고치기: "요거트", "5일", "요거트 5일", "1월 20일까지", "삭제"
+  async function applySheetCmd(text) {
+    if (!sheetItem || !text || !text.trim()) return false;
+    const { ops } = self.VoiceParse.command(text, [{ name: sheetItem.name === NONAME ? '' : sheetItem.name }]);
+    if (!ops.length) { toast(`"${text}"를 이해하지 못했어요. 예) 요거트 5일`, 3000); return false; }
+    if (ops.some((o) => o.op === 'delete')) { $('#sheetDone').click(); return true; }
+    const patch = {};
+    ops.forEach((o) => { if (o.op === 'rename') patch.name = o.name; if (o.op === 'date') patch.expiry = o.expiry; });
+    await updateItem(sheetItem, patch);
+    await load();
+    openSheet(sheetItem, $('#sheetPhoto').getAttribute('src') || '');
+    toast(`${sheetItem.name} (${dLabel(daysLeft(sheetItem.expiry))})로 고쳤어요`);
+    return true;
+  }
+  $('#sheetFix').addEventListener('click', () => applySheetCmd($('#sheetCmd').value));
+  $('#sheetCmd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applySheetCmd($('#sheetCmd').value); } });
+  $('#sheetMic').addEventListener('click', () => micCommand($('#sheetMic'), $('#sheetCmd'), (cands) => {
+    const pick = bestCommand(cands, [{ name: sheetItem ? sheetItem.name : '' }]);
+    $('#sheetCmd').value = pick;
+    return applySheetCmd(pick);
+  }));
   $('#sheetDone').addEventListener('click', async () => {
     if (!sheetItem) return;
     await store.del(sheetItem.id);
@@ -161,6 +186,7 @@
     $('#camForm').classList.add('hidden');
     $('#inName').value = '';
     $('#inDate').value = '';
+    resetCamAI();
   }
 
   async function startStream() {
@@ -207,6 +233,7 @@
     stopStream();
     c.toBlob((b) => { photoBlob = b; }, 'image/jpeg', 0.8);
     showForm();
+    runCamAI();
   });
 
   $('#fileFallback').addEventListener('change', async (e) => {
@@ -218,23 +245,245 @@
     camPhoto.classList.remove('hidden');
     video.classList.add('hidden');
     showForm();
+    runCamAI();
   });
 
-  // ---------------- 사진 올리기 (사진 → 사진 선택 → 기간 버튼 = 3번) ----------------
-  $('#btnGallery').addEventListener('click', () => $('#galleryInput').click());
-  $('#galleryInput').addEventListener('change', async (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    if (!/^image\//.test(f.type || 'image/')) { toast('사진 파일만 올릴 수 있어요'); return; }
-    resetCamera();
-    photoBlob = await shrink(f);
-    camPhoto.src = URL.createObjectURL(photoBlob);
-    camPhoto.classList.remove('hidden');
-    video.classList.add('hidden');
-    if (layer !== '#camera') openLayer('#camera');
-    showForm();
+  // 찍은 사진을 분석해서 이름을 미리 채우고, 포장지 날짜/보통 보관 기간 버튼을 띄움 (터치 수는 그대로 3번)
+  let camAiToken = 0;
+  let nameTyped = false;
+  $('#inName').addEventListener('input', () => { nameTyped = true; });
+  function resetCamAI() {
+    camAiToken++;
+    nameTyped = false;
+    $('#camSuggest').classList.add('hidden');
+    $('#camAiState').classList.add('hidden');
+  }
+  async function runCamAI() {
+    if (!self.FoodAI) return;
+    const tok = ++camAiToken;
+    for (let i = 0; i < 20 && !photoBlob; i++) await new Promise((r) => setTimeout(r, 50));
+    if (!photoBlob || tok !== camAiToken) return;
+    const st = $('#camAiState');
+    st.textContent = '사진 분석 중... (처음엔 분석 도구를 받느라 조금 걸려요)';
+    st.classList.remove('hidden');
+    const fill = (r) => {
+      if (tok !== camAiToken || saving) return false;
+      if (r.name && !nameTyped) $('#inName').value = r.name;
+      return true;
+    };
+    let r;
+    try { r = await self.FoodAI.analyze(photoBlob, (p) => fill(p)); } catch (e) { r = null; }
+    if (!r || !fill(r)) { if (tok === camAiToken) st.classList.add('hidden'); return; }
+    st.classList.add('hidden');
+    const name = $('#inName').value.trim();
+    const it = self.FoodDict.find(name);
+    let exp = null, label = '';
+    if (r.dateFrom === 'label') { exp = r.expiry; label = `포장지 날짜 ${exp.replace(/-/g, '.')} (${dLabel(daysLeft(exp))})로 저장`; }
+    else if (it) { const d = todayStart(); d.setDate(d.getDate() + it.days); exp = fmt(d); label = `${it.name} 보통 ${periodText(it.days)} → ${dLabel(it.days)}로 저장`; }
+    if (!exp) return;
+    const b = $('#camSuggest');
+    b.textContent = label;
+    b.dataset.exp = exp;
+    b.classList.remove('hidden');
+  }
+  $('#camSuggest').addEventListener('click', (e) => { const x = e.currentTarget.dataset.exp; if (x) saveItem(x); });
+  const periodText = (d) => (d >= 360 ? `${Math.round(d / 365)}년` : d >= 30 && d % 30 === 0 ? `${d / 30}달` : d % 7 === 0 ? `${d / 7}주` : `${d}일`);
+
+  // ---------------- 사진 올리기: 여러 장 한꺼번에 → 자동 분석·분류 → 자동 저장 → 확인/수정 ----------------
+  // 터치: 사진 → 사진 고르기 → (완료) = 저장까지 끝. 틀린 것만 고치면 됨
+  $('#btnGallery').addEventListener('click', () => {
+    $('#galleryInput').click();
+    if (self.FoodAI) self.FoodAI.warmup(); // 사진 고르는 동안 분석 도구 미리 받기
   });
+  $('#galleryInput').addEventListener('change', (e) => {
+    const files = [...(e.target.files || [])].filter((f) => /^image\//.test(f.type || 'image/'));
+    e.target.value = '';
+    if (!files.length) { if (e.target.files && e.target.files.length) toast('사진 파일만 올릴 수 있어요'); return; }
+    if (files.length > 20) toast('한 번에 20장까지 분석해요', 3000);
+    startReview(files.slice(0, 20));
+  });
+
+  let batch = null;
+  const visRows = () => (batch ? batch.rows.filter((r) => !r.removed) : []);
+  const addDaysISO = (n) => { const d = todayStart(); d.setDate(d.getDate() + n); return fmt(d); };
+
+  async function startReview(files) {
+    if (layer) await closeLayer();
+    if (batch) batch.rows.forEach((r) => r.url && URL.revokeObjectURL(r.url));
+    const b = { rows: files.map((file) => ({ file, state: 'wait', name: '', cat: '', expiry: null, dateFrom: '', item: null, url: '', edited: {} })), cancelled: false };
+    batch = b;
+    $('#revCmdIn').value = '';
+    renderReview();
+    await openLayer('#review');
+    askPermission();
+    for (const r of b.rows) {
+      if (b.cancelled) break;
+      if (r.removed) continue;
+      r.state = 'work';
+      r.photo = await shrink(r.file);
+      r.url = URL.createObjectURL(r.photo);
+      renderRow(r);
+      let res = null;
+      try {
+        res = await self.FoodAI.analyze(r.photo, (p) => { if (!r.item && !b.cancelled) { applyAI(r, p); renderRow(r); } });
+      } catch (e) { res = null; }
+      if (b.cancelled) break;
+      if (res) applyAI(r, res);
+      if (!r.expiry) { r.expiry = addDaysISO(7); r.dateFrom = 'guess'; }
+      r.state = 'done';
+      if (!r.removed) {
+        try { r.item = await createItem(r.name || NONAME, r.expiry, r.photo, r.cat); } catch (e) { r.state = 'fail'; }
+      }
+      renderRow(r);
+      updateReviewHead();
+      if (layer !== '#review') load();
+    }
+    updateReviewHead();
+    load();
+  }
+
+  function applyAI(r, p) {
+    if (!r.edited.name && p.name) { r.name = p.name; r.cat = p.cat || catOf({ name: p.name }); r.nameFrom = p.nameFrom; }
+    if (!r.edited.expiry && p.expiry) { r.expiry = p.expiry; r.dateFrom = p.dateFrom; }
+  }
+
+  function updateReviewHead() {
+    if (!batch) return;
+    const rows = visRows();
+    const done = rows.filter((r) => r.state === 'done').length;
+    const unknown = rows.filter((r) => r.state === 'done' && !r.name).length;
+    $('#revTitle').textContent = done < rows.length ? `사진 분석 중... (${done}/${rows.length})` : `${rows.length}개 저장했어요`;
+    $('#revSub').textContent = unknown ? `${unknown}개는 이름을 못 찾았어요. 이름 칸을 눌러 적거나 말로 알려주세요` : done < rows.length ? '이름, 분류, 유통기한을 자동으로 찾아 저장해요' : '내용이 맞으면 확인을 누르세요';
+    $('#revUndo').classList.toggle('hidden', !rows.length);
+  }
+
+  function renderReview() {
+    const ol = $('#revList');
+    ol.innerHTML = '';
+    for (const r of batch.rows) {
+      const li = document.createElement('li');
+      li.className = 'rev-item';
+      li.innerHTML = `<span class="rev-no"></span><div class="rev-thumb"></div>
+        <div class="rev-body">
+          <input class="rev-name" type="text" list="ingredientList" enterkeyhint="done" placeholder="이름을 알려주세요" autocomplete="off" />
+          <div class="rev-meta"><span class="rev-cat"></span><input class="rev-date" type="date" /><span class="rev-tag"></span></div>
+        </div>
+        <button class="rev-del" aria-label="빼기">&times;</button>`;
+      r.li = li;
+      const nameIn = li.querySelector('.rev-name');
+      nameIn.addEventListener('change', () => editRow(r, { name: nameIn.value.trim() }));
+      nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameIn.blur(); });
+      const dateIn = li.querySelector('.rev-date');
+      dateIn.addEventListener('change', () => { if (dateIn.value) editRow(r, { expiry: dateIn.value }); });
+      li.querySelector('.rev-del').addEventListener('click', () => editRow(r, { remove: true }));
+      ol.appendChild(li);
+      renderRow(r);
+    }
+    updateReviewHead();
+  }
+
+  function renderRow(r) {
+    const li = r.li;
+    if (!li) return;
+    li.classList.toggle('hidden', !!r.removed);
+    const no = visRows().indexOf(r) + 1;
+    li.querySelector('.rev-no').textContent = no || '';
+    const th = li.querySelector('.rev-thumb');
+    if (r.url && !th.firstChild) th.innerHTML = `<img src="${r.url}" alt="" />`;
+    const nameIn = li.querySelector('.rev-name');
+    if (document.activeElement !== nameIn) nameIn.value = r.name;
+    nameIn.classList.toggle('need', r.state === 'done' && !r.name);
+    li.querySelector('.rev-cat').textContent = r.cat || (r.name ? '기타' : '');
+    const dateIn = li.querySelector('.rev-date');
+    dateIn.value = r.expiry || '';
+    const tag = li.querySelector('.rev-tag');
+    const busy = r.state === 'wait' || r.state === 'work';
+    tag.className = 'rev-tag ' + (busy ? 'busy' : r.dateFrom === 'label' ? 'label' : r.dateFrom === 'user' ? 'user' : 'guess');
+    tag.textContent = busy ? (r.state === 'wait' ? '기다리는 중' : '분석 중...')
+      : r.state === 'fail' ? '저장 실패'
+      : r.dateFrom === 'label' ? '포장지 날짜' : r.dateFrom === 'user' ? '직접 입력' : '예상 기간';
+    if (r.expiry && !busy) tag.textContent += ` · ${dLabel(daysLeft(r.expiry))}`;
+  }
+
+  async function editRow(r, patch) {
+    if (patch.remove) {
+      r.removed = true;
+      if (r.item) { await store.del(r.item.id); cancelNative(r.item); r.item = null; }
+      visRows().forEach(renderRow);
+      renderRow(r);
+      updateReviewHead();
+      return;
+    }
+    if ('name' in patch) { r.name = patch.name; r.cat = patch.name ? catOf({ name: patch.name }) : ''; r.edited.name = true; }
+    if (patch.expiry) { r.expiry = patch.expiry; r.dateFrom = 'user'; r.edited.expiry = true; }
+    if (r.item) await updateItem(r.item, { name: r.name || NONAME, expiry: r.expiry, cat: r.cat });
+    renderRow(r);
+    updateReviewHead();
+  }
+
+  // 말/글로 고치기: "2번은 두부", "3번 5일", "1번 삭제", "우유를 요거트로 바꿔", "전부 1주"
+  async function applyReviewCmd(text) {
+    const rows = visRows();
+    if (!text || !text.trim() || !rows.length) return false;
+    const { ops, miss } = self.VoiceParse.command(text, rows.map((r) => ({ name: r.name })));
+    if (!ops.length) { toast(`"${text}"를 이해하지 못했어요. 예) 2번은 두부, 3번 5일`, 3500); return false; }
+    const done = [];
+    for (const o of ops) {
+      const r = rows[o.idx];
+      if (!r || r.removed) continue;
+      if (o.op === 'delete') { await editRow(r, { remove: true }); done.push(`${o.idx + 1}번 삭제`); }
+      if (o.op === 'rename') { await editRow(r, { name: o.name }); done.push(`${o.idx + 1}번 ${o.name}`); }
+      if (o.op === 'date') { await editRow(r, { expiry: o.expiry }); done.push(`${o.idx + 1}번 ${dLabel(daysLeft(o.expiry))}`); }
+    }
+    toast(`${done.join(', ')}${miss.length ? ` (못 알아들음: ${miss.join(', ')})` : ''}`, 3500);
+    $('#revCmdIn').value = '';
+    return true;
+  }
+  $('#revCmdIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyReviewCmd($('#revCmdIn').value); } });
+  $('#revMic').addEventListener('click', () => micCommand($('#revMic'), $('#revCmdIn'), (cands) => {
+    const pick = bestCommand(cands, visRows().map((r) => ({ name: r.name })));
+    $('#revCmdIn').value = pick;
+    return applyReviewCmd(pick);
+  }));
+  $('#revDone').addEventListener('click', async () => { await closeLayer(); switchView('viewList'); load(); });
+  $('#revUndo').addEventListener('click', async () => {
+    if (!batch) return;
+    batch.cancelled = true;
+    const saved = batch.rows.filter((r) => r.item).map((r) => r.item);
+    for (const it of saved) { await store.del(it.id); cancelNative(it); }
+    batch.rows.forEach((r) => { r.item = null; });
+    await closeLayer();
+    load();
+    toast('올린 사진 등록을 취소했어요');
+  });
+
+  // 여러 음성 후보 중 명령을 가장 많이 알아들은 문장 고르기
+  function bestCommand(cands, list) {
+    let pick = (cands && cands[0]) || '', sc = -1;
+    for (const c of cands || []) {
+      const r = self.VoiceParse.command(c, list);
+      const s = r.ops.length * 10 - r.miss.length;
+      if (s > sc) { sc = s; pick = c; }
+    }
+    return pick;
+  }
+
+  // 마이크 버튼 공통: 듣고 → 명령 적용
+  async function micCommand(btn, input, onResult) {
+    if (listening) { stopListening(); return; }
+    listening = true;
+    btn.classList.add('on');
+    const ph = input.placeholder;
+    input.placeholder = '듣고 있어요... 말씀해 주세요';
+    let cands = null;
+    try { cands = await listen(); } catch (e) { voiceError(e); }
+    btn.classList.remove('on');
+    input.placeholder = ph;
+    const ok = listening;
+    listening = false;
+    if (!ok || !cands || !cands.length) { if (ok && cands) toast('말씀이 들리지 않았어요. 다시 눌러주세요'); return; }
+    await onResult(cands);
+  }
 
   // ---------------- 음성 등록 (음성 → 말하기 = 1번, 기간을 안 말하면 +1번) ----------------
   const SpeechNative = isNative ? Plug.SpeechRecognition : null;
@@ -404,11 +653,32 @@
     toast(`${name} 저장! (${dLabel(daysLeft(expiry))})`);
   }
 
-  async function createItem(name, expiry, photo) {
+  // 분류: 저장된 값 우선, 없으면 이름으로 사전에서 찾기
+  function catOf(it) {
+    if (it.cat) return it.cat;
+    const f = self.FoodDict && it.name && it.name !== NONAME ? self.FoodDict.find(it.name) : null;
+    return f ? f.cat : '';
+  }
+
+  async function updateItem(item, patch) {
+    if (patch.name != null && patch.name !== item.name) {
+      item.name = patch.name || NONAME;
+      item.cat = patch.cat != null ? patch.cat : catOf({ name: item.name });
+      rememberName(item.name);
+    } else if (patch.cat != null) item.cat = patch.cat;
+    if (patch.expiry && patch.expiry !== item.expiry) { item.expiry = patch.expiry; item.notified = false; }
+    await store.put(item);
+    if (LocalNoti && item.nid) await LocalNoti.cancel({ notifications: [{ id: item.nid }] }).catch(() => {});
+    await scheduleNative(item);
+    return item;
+  }
+
+  async function createItem(name, expiry, photo, cat) {
     const item = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
       nid: Math.floor(Math.random() * 2000000000) + 1,
       name,
+      cat: cat || catOf({ name }),
       expiry,
       photo: photo || null,
       createdAt: Date.now(),
@@ -540,28 +810,61 @@
     return `${n.toLocaleString('ko-KR')}회`;
   };
   let recipeToken = 0;
+  let recipePick = null; // 레시피에 쓸 재료 (체크한 것)
+  let recipeTimer = null;
+  let recipeTouched = false; // 사용자가 직접 고른 뒤에는 탭을 옮겨도 체크 유지
+  const named = (list) => [...new Set(list.filter((i) => i.name !== NONAME).map((i) => i.name))];
 
-  async function renderRecipes(forceNames) {
+  // 체크 버튼: 누를 때마다 바로 다시 추천
+  $('#recipeHead').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const all = named(items.filter((i) => daysLeft(i.expiry) >= 0));
+    if (b.dataset.name) { recipePick.has(b.dataset.name) ? recipePick.delete(b.dataset.name) : recipePick.add(b.dataset.name); }
+    else if (b.dataset.act === 'all') recipePick = new Set(all);
+    else if (b.dataset.act === 'none') recipePick = new Set();
+    recipeTouched = true;
+    renderRecipes(null, true);
+  });
+
+  async function renderRecipes(forceNames, fromPick) {
     const token = ++recipeToken;
     const head = $('#recipeHead');
     const body = $('#recipeBody');
-    const named = (list) => [...new Set(list.filter((i) => i.name !== NONAME).map((i) => i.name))];
 
-    let names = forceNames || named(soonItems());
-    let note = `${ALERT_DAYS}일 안에 써야 할 재료`;
-    if (!forceNames && !names.length) {
-      names = named(items.filter((i) => daysLeft(i.expiry) >= 0)).slice(0, 3);
-      note = `${ALERT_DAYS}일 안에 끝나는 재료가 없어서, 가장 먼저 끝나는 재료로 추천해요`;
+    const all = named(items.filter((i) => daysLeft(i.expiry) >= 0)); // 유통기한 안 지난 재료 (급한 순)
+    if (forceNames) { recipePick = new Set(forceNames); recipeTouched = true; }
+    if (!recipePick || !recipeTouched) {
+      // 기본: 5일 안에 써야 할 재료를 미리 체크 (없으면 가장 급한 3개)
+      const soon = named(soonItems());
+      recipePick = new Set(soon.length ? soon : all.slice(0, 3));
     }
-    if (!names.length) {
+    recipePick = new Set([...recipePick].filter((n) => all.includes(n)));
+    if (!all.length) {
       head.innerHTML = '';
       body.innerHTML = `<div class="empty"><p class="big">추천할 재료가 없어요</p><p>재료를 등록할 때 <b>이름</b>을 적으면<br/>유튜브 인기 레시피를 찾아드려요</p></div>`;
       return;
     }
-    head.innerHTML = `<p>${esc(note)}</p><div class="chips">${names.map((n) => `<span class="chip">${esc(n)}</span>`).join('')}</div>`;
+    const leftOf = (n) => Math.min(...items.filter((i) => i.name === n).map((i) => daysLeft(i.expiry)));
+    head.innerHTML = `<div class="pick-head"><p>요리할 재료를 체크하세요 <small>(${ALERT_DAYS}일 안에 써야 할 재료는 미리 체크돼 있어요)</small></p>
+      <span class="pick-acts"><button class="link-btn" data-act="all">전체</button><button class="link-btn" data-act="none">해제</button></span></div>
+      <div class="chips pick">${all.map((n) => { const d = leftOf(n); const on = recipePick.has(n);
+        return `<button class="chip pick-chip${on ? ' on' : ''}${d <= ALERT_DAYS ? ' soon' : ''}" data-name="${esc(n)}" aria-pressed="${on}"><span class="ck">${on ? '&#10003;' : ''}</span>${esc(n)} <small>${dLabel(d)}</small></button>`; }).join('')}</div>`;
+    // 검색에는 상품명 대신 기본 재료명 사용 (서울우유 → 우유)
+    const base = (n) => { const f = self.FoodDict && self.FoodDict.find(n); return f && !['냉동식품', '반찬', '소스'].includes(f.name) ? f.name : n; };
+    const names = [...new Set(all.filter((n) => recipePick.has(n)).map(base))];
+    if (!names.length) { body.innerHTML = '<div class="empty"><p>위에서 요리할 재료를 1개 이상 체크해 주세요</p></div>'; return; }
+    // 체크를 연달아 누를 때 검색이 여러 번 나가지 않게 잠깐 기다렸다가 추천
+    clearTimeout(recipeTimer);
+    if (fromPick && ytKey()) {
+      body.innerHTML = '<div class="loading">체크한 재료로 레시피를 찾는 중...</div>';
+      await new Promise((r) => { recipeTimer = setTimeout(r, 600); });
+      if (token !== recipeToken) return;
+    }
 
     const queries = [];
     if (names.length >= 2) queries.push({ label: `${names.slice(0, 3).join(' + ')} 한번에`, q: `${names.slice(0, 3).join(' ')} 요리 레시피` });
+    if (names.length >= 4) queries.push({ label: `${names.slice(0, 5).join(' + ')} 한번에`, q: `${names.slice(0, 5).join(' ')} 레시피` });
     names.slice(0, 4).forEach((n) => queries.push({ label: `${n} 요리`, q: `${n} 요리 레시피` }));
 
     const key = ytKey();
