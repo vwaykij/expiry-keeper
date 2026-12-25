@@ -294,8 +294,8 @@
     listening = true;
     if (!SpeechNative) {
       $('#voiceLive').textContent = '예) "우유 3일", "두부 다음 주", "계란 1월 10일까지"';
-      openLayer('#voice');
-    }
+      await openLayer('#voice');
+    } else if (closing) await closing;
     let cands;
     try { cands = await listen(); } catch (e) {
       listening = false;
