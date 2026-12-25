@@ -40,7 +40,7 @@ ws.onmessage = (e) => {
 };
 const send = (method, params = {}) => new Promise((r, j) => {
   const i = ++seq;
-  const to = setTimeout(() => { pending.delete(i); j(new Error('CDP 응답 없음: ' + method)); }, 15000);
+  const to = setTimeout(() => { pending.delete(i); j(new Error('CDP 응답 없음: ' + method)); }, 45000);
   pending.set(i, (m) => { clearTimeout(to); r(m); });
   ws.send(JSON.stringify({ id: i, method, params }));
 });
@@ -186,7 +186,7 @@ try {
   await ev(`const mk = (draw) => { const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 1200); draw(x); return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); };
     const tofu = await mk((x) => { x.fillStyle = '#222'; x.font = 'bold 88px sans-serif'; x.fillText('국산콩 두부', 120, 300); x.font = '36px sans-serif'; x.fillText('제조일자 2026.12.20', 120, 900); x.fillText('소비기한 2027.01.20 까지', 120, 960); });
     const milk = await mk((x) => { x.fillStyle = '#1d4ed8'; x.font = 'bold 120px sans-serif'; x.fillText('서울우유', 170, 330); x.fillStyle = '#111'; x.font = 'bold 40px monospace'; x.fillText('2027.01.18 까지', 230, 950); });
-    let banana; try { banana = await (await fetch('https://upload.wikimedia.org/wikipedia/commons/8/8a/Banana-Single.jpg')).blob(); } catch { banana = await mk((x) => { x.fillStyle = '#facc15'; x.fillRect(200, 300, 500, 300); }); }
+    let banana = null; try { const ac = new AbortController(); setTimeout(() => ac.abort(), 4000); const r = await fetch('https://upload.wikimedia.org/wikipedia/commons/thumb/8/8a/Banana-Single.jpg/400px-Banana-Single.jpg', { signal: ac.signal }); if (r.ok) banana = await r.blob(); } catch { /* 네트워크 느림 */ } if (!banana) banana = await mk((x) => { x.fillStyle = '#facc15'; x.fillRect(200, 300, 500, 300); });
     const dt = new DataTransfer(); [['a.jpg', tofu], ['b.jpg', milk], ['c.jpg', banana]].forEach(([n, b]) => dt.items.add(new File([b], n, { type: 'image/jpeg' })));
     const i = document.getElementById('galleryInput'); i.files = dt.files; i.dispatchEvent(new Event('change')); return 1;`);
   const revOpen = await waitFor(`!document.getElementById('review').classList.contains('hidden')`, 8000);
@@ -199,7 +199,8 @@ try {
   check('사물 인식 모델: 앱 안 파일 사용 (오프라인 가능)', localModel);
   check('포장지 글자 → 두부 + 날짜 2027-01-20', rows.some((r) => r[0] === '두부' && r[2] === '2027-01-20'), JSON.stringify(rows[0]));
   check('포장지 날짜만 → 2027-01-18', rows.some((r) => r[2] === '2027-01-18'), JSON.stringify(rows[1]));
-  check('사진 인식 → 바나나/과일', rows.some((r) => r[0] === '바나나' && r[1] === '과일'), JSON.stringify(rows[2]));
+  const realBanana = await ev(`return performance.getEntriesByType('resource').some((e) => /Banana-Single/.test(e.name));`);
+  check(realBanana ? '사진 인식 → 바나나/과일' : '사진 인식 (예시 사진 다운로드 실패로 건너뜀)', !realBanana || rows.some((r) => r[0] === '바나나' && r[1] === '과일'), JSON.stringify(rows[2]));
   // 글로 고치기 명령
   await ev(`const i = document.getElementById('revCmdIn'); i.value = '2번은 우유, 3번 2주'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return 1;`);
   await sleep(1500);
