@@ -1,0 +1,86 @@
+name: Android APK 빌드
+
+# Actions 탭 > "Android APK 빌드" > Run workflow 로 실행
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 웹 파일을 www 폴더로 모으기
+        run: |
+          if [ ! -f www/index.html ]; then
+            mkdir -p www/icons
+            cp index.html styles.css app.js config.js notify-core.js sw.js manifest.webmanifest privacy.html www/
+            cp icons/*.png www/icons/
+          fi
+
+      - name: 패키지 설치
+        run: npm install --no-audit --no-fund
+
+      - name: 안드로이드 프로젝트 생성 (권한, AdMob, 아이콘)
+        env:
+          ADMOB_APP_ID: ${{ vars.ADMOB_APP_ID }}
+        run: |
+          npx cap add android
+          node scripts/patch-android.mjs
+          npx @capacitor/assets generate --android
+          npx cap sync android
+
+      - name: 버전 번호 설정
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]+\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: 빌드 (APK + AAB)
+        run: cd android && chmod +x gradlew && ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: 서명
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then echo "KEYSTORE_PASSWORD 시크릿이 없습니다"; exit 1; fi
+          mkdir -p out
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.p12
+          else
+            echo "기존 서명키가 없어 새로 만듭니다 (최초 1회)"
+            keytool -genkeypair -storetype PKCS12 -keystore release.p12 -alias expirykeeper \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+              -dname "CN=VWAY Expiry Keeper, O=VWAY, C=KR"
+            cp release.p12 out/NEW-release-keystore.p12
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks release.p12 --ks-key-alias expirykeeper \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out out/expiry-keeper-v1.0.${{ github.run_number }}.apk aligned.apk
+          "$BT/apksigner" verify --print-certs out/expiry-keeper-v1.0.${{ github.run_number }}.apk | head -3
+          jarsigner -keystore release.p12 -storepass "$KEYSTORE_PASSWORD" \
+            -signedjar out/expiry-keeper-v1.0.${{ github.run_number }}.aab \
+            android/app/build/outputs/bundle/release/app-release.aab expirykeeper > /dev/null
+          rm -f release.p12 aligned.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: expiry-keeper-android
+          path: out/
+          retention-days: 3
