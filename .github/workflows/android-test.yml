@@ -28,6 +28,9 @@ jobs:
             cp icons/*.png www/icons/
             for d in lib models; do [ -d "$d" ] && cp -r "$d" www/; done
           fi
+          # 실기 테스트는 구글 테스트 광고로 (실제 광고를 테스트로 노출하지 않게)
+          sed -i 's/ADMOB_TESTING: false/ADMOB_TESTING: true/' www/config.js
+          grep -n ADMOB_TESTING www/config.js
 
       - name: 안드로이드 프로젝트 생성 + 디버그 빌드
         run: |
