@@ -16,8 +16,11 @@ self.APP_CONFIG = {
   ADSENSE_CLIENT: '', // 예: 'ca-pub-1234567890123456'
   ADSENSE_SLOT: '',   // 예: '1234567890'
 
-  // 앱 배너 광고 (Google AdMob) - 아래는 구글 공식 테스트 ID
-  // 출시 전 AdMob 콘솔에서 발급받은 실제 배너 ID로 교체하고 ADMOB_TESTING을 false로
-  ADMOB_BANNER_ID: 'ca-app-pub-3940256099942544/6300978111',
-  ADMOB_TESTING: true,
+  // 앱 광고 (Google AdMob, iljoong99@gmail.com 계정) - 실제 광고 단위 ID
+  // 앱 ID(ca-app-pub-8434320859565507~2007307387)는 scripts/patch-android.mjs에 있음
+  // 테스트 광고로 되돌리려면 ADMOB_TESTING: true
+  ADMOB_BANNER_ID: 'ca-app-pub-8434320859565507/3982111915',      // 하단 배너
+  ADMOB_INTERSTITIAL_ID: 'ca-app-pub-8434320859565507/3790540229', // 전면 광고 (사진 여러 장 등록 완료 때)
+  INTERSTITIAL_PER_DAY: 1, // 하루 최대 횟수 (0이면 전면 광고 안 띄움)
+  ADMOB_TESTING: false,
 };

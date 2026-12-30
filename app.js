@@ -317,6 +317,7 @@
     renderReview();
     await openLayer('#review');
     askPermission();
+    prepareInterstitial();
     for (const r of b.rows) {
       if (b.cancelled) break;
       if (r.removed) continue;
@@ -446,7 +447,13 @@
     $('#revCmdIn').value = pick;
     return applyReviewCmd(pick);
   }));
-  $('#revDone').addEventListener('click', async () => { await closeLayer(); switchView('viewList'); load(); });
+  $('#revDone').addEventListener('click', async () => {
+    const finished = batch && !batch.cancelled && visRows().some((r) => r.item);
+    await closeLayer();
+    switchView('viewList');
+    await load();
+    if (finished) showInterstitialOnce();
+  });
   $('#revUndo').addEventListener('click', async () => {
     if (!batch) return;
     batch.cancelled = true;
@@ -971,6 +978,36 @@
     p.then(() => { bannerShown = true; }).catch(() => {});
   }
   function hideNativeBanner() { if (AdMob && bannerShown) AdMob.hideBanner().catch(() => {}); }
+
+  // ---------------- 전면 광고: 사진 여러 장 등록을 끝내고 '확인'을 눌렀을 때, 하루 최대 N번 ----------------
+  // 처음 써보는 사람을 위해 첫 번째 여러 장 등록에서는 띄우지 않음
+  let interReady = false;
+  let interLoading = false;
+  const todayKey = () => fmt(todayStart());
+  function interAllowed() {
+    const max = CFG.INTERSTITIAL_PER_DAY ?? 0;
+    if (!AdMob || !CFG.ADMOB_INTERSTITIAL_ID || max <= 0) return false;
+    const st = JSON.parse(localStorage.getItem('interAd') || '{}');
+    const used = st.day === todayKey() ? st.n || 0 : 0;
+    return used < max && (Number(localStorage.getItem('batchCount')) || 0) >= 1;
+  }
+  function prepareInterstitial() {
+    if (!interAllowed() || interReady || interLoading) return;
+    interLoading = true;
+    AdMob.prepareInterstitial({ adId: CFG.ADMOB_INTERSTITIAL_ID, isTesting: !!CFG.ADMOB_TESTING })
+      .then(() => { interReady = true; })
+      .catch((e) => console.warn('interstitial', e && e.message))
+      .finally(() => { interLoading = false; });
+  }
+  function showInterstitialOnce() {
+    localStorage.setItem('batchCount', String((Number(localStorage.getItem('batchCount')) || 0) + 1));
+    if (!interReady || !interAllowed()) return;
+    interReady = false;
+    const st = JSON.parse(localStorage.getItem('interAd') || '{}');
+    const n = st.day === todayKey() ? (st.n || 0) + 1 : 1;
+    localStorage.setItem('interAd', JSON.stringify({ day: todayKey(), n }));
+    AdMob.showInterstitial().catch(() => {});
+  }
 
   // ---------------- 시작 ----------------
   async function init() {
