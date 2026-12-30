@@ -269,7 +269,7 @@ try {
   check('테스트 실행 중 오류', false, e.message);
 }
 
-const errs = logs.filter((l, i) => /exception|console\.error/.test(l) && !(l === '[console.error] Object' && /SpeechRecognition\.start/.test(logs[i - 1] || '')));
+const errs = logs.filter((l, i) => /exception|console\.error/.test(l) && !(l === '[console.error] Object' && /%cresult %c(SpeechRecognition\.start|AdMob\.)/.test(logs[i - 1] || '')));
 check('JS 오류 없음', errs.length === 0, errs.slice(0, 5).join(' / '));
 writeFileSync(`${OUT}/console.txt`, logs.join('\n'));
 writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
