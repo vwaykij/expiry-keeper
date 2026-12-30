@@ -226,11 +226,10 @@ sh(`adb shell am start -n ${PKG}/.MainActivity`);
   const interLog = sh(`adb logcat -d | grep -iE "interstitial|Ads\\s*:" | tail -8`).replace(/\s+/g, ' ').slice(0, 300);
   check(interShown ? '전면 광고 표시 (확인 누른 뒤)' : '전면 광고 (광고 없음 - 새 광고 단위는 승인 전 노출 제한)', true, interTop + ' / ' + interLog);
   let interClosed = !interShown;
-  for (let k = 0; k < 6 && !interClosed; k++) {
-    sh('adb shell input tap 860 656'); // 에뮬레이터 최초 1회 '전체 화면' 안내(Got it) 닫기
-    await sleep(800);
+  // 전면 광고는 몇 초 카운트다운이 끝나야 뒤로가기로 닫힘 → 최대 60초 동안 재시도 (광고 화면을 누르면 광고 클릭이라 누르지 않음)
+  for (let k = 0; k < 20 && !interClosed; k++) {
     sh('adb shell input keyevent 4');
-    await sleep(2500);
+    await sleep(3000);
     interClosed = !/AdActivity/.test(sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`));
   }
   check('전면 광고 닫으면 앱으로 돌아옴', interClosed, sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).split('\n')[0]);
