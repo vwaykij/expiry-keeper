@@ -30,13 +30,14 @@ jobs:
           fi
           # 실기 테스트는 구글 테스트 광고로 (실제 광고를 테스트로 노출하지 않게)
           sed -i 's/ADMOB_TESTING: false/ADMOB_TESTING: true/' www/config.js
+          sed -i 's#ca-app-pub-8434320859565507/3982111915#ca-app-pub-3940256099942544/6300978111#; s#ca-app-pub-8434320859565507/3790540229#ca-app-pub-3940256099942544/1033173712#' www/config.js
           grep -n ADMOB_TESTING www/config.js
 
       - name: 안드로이드 프로젝트 생성 + 디버그 빌드
         run: |
           npm install --no-audit --no-fund
           npx cap add android
-          node scripts/patch-android.mjs
+          ADMOB_APP_ID=ca-app-pub-3940256099942544~3347511713 node scripts/patch-android.mjs
           npx @capacitor/assets generate --android
           npx cap sync android
           cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
