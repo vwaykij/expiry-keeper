@@ -221,6 +221,8 @@ main { padding: 0 16px calc(var(--nav-h) + var(--strip-h) + var(--safe-b) + 16px
 .rev-foot input[type=text] { width: 100%; font-size: 16px; padding: 14px; border-radius: 12px; border: 2px solid #e5e7eb; outline: none; }
 .rev-foot input[type=text]:focus { border-color: var(--green); }
 .rev-btns { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+/* 앱: 분석 화면 맨 아래 배너 자리 (버튼과 12px 띄워 잘못 누르지 않게) */
+.native-ads .rev-foot { padding-bottom: calc(var(--strip-h) + 12px); }
 
 /* 상세 시트 고치기 */
 .sheet-fix { margin-bottom: 12px; }

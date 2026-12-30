@@ -46,7 +46,8 @@
     $(id).classList.remove('hidden');
     layer = id;
     history.pushState({ layer: id }, '');
-    if (id === '#camera' || id === '#review') hideNativeBanner();
+    if (id === '#camera') hideNativeBanner();
+    if (id === '#review') showNativeBanner(0); // 사진 분석을 기다리는 동안 화면 맨 아래에 배너 표시
   }
   // 닫힌 뒤(popstate 처리까지) 이어서 다음 화면을 열 수 있도록 Promise 반환
   function closeLayer() {
@@ -934,8 +935,9 @@
     const slot = $('#bottomStrip');
     if (isNative && AdMob) {
       slot.innerHTML = ''; // 네이티브 배너가 이 자리 위에 표시됨
+      document.body.classList.add('native-ads'); // 분석 화면 아래에 배너 자리 비워두기
       AdMob.initialize({ initializeForTesting: !!CFG.ADMOB_TESTING })
-        .then(showNativeBanner)
+        .then(() => showNativeBanner(layer === '#review' ? 0 : undefined))
         .catch((e) => console.warn('AdMob', e));
       return;
     }
@@ -950,12 +952,22 @@
     }
   }
   let bannerShown = false;
-  function showNativeBanner() {
+  let bannerMargin = null;
+  // margin: 화면 맨 아래에서 띄울 높이 (기본 = 하단 메뉴 바로 위, 0 = 맨 아래)
+  function showNativeBanner(margin) {
     if (!AdMob) return;
-    const navH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--nav-h'), 10) || 72;
+    const navH0 = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--nav-h'), 10) || 72;
+    const m = typeof margin === 'number' ? margin : navH0;
+    if (bannerShown && bannerMargin !== m) {
+      // 위치가 바뀌면 다시 띄움
+      AdMob.removeBanner().catch(() => {}).then(() => AdMob.showBanner({ adId: CFG.ADMOB_BANNER_ID, adSize: 'BANNER', position: 'BOTTOM_CENTER', margin: m, isTesting: !!CFG.ADMOB_TESTING }))
+        .then(() => { bannerMargin = m; }).catch(() => {});
+      return;
+    }
+    bannerMargin = m;
     const p = bannerShown
       ? AdMob.resumeBanner()
-      : AdMob.showBanner({ adId: CFG.ADMOB_BANNER_ID, adSize: 'BANNER', position: 'BOTTOM_CENTER', margin: navH, isTesting: !!CFG.ADMOB_TESTING });
+      : AdMob.showBanner({ adId: CFG.ADMOB_BANNER_ID, adSize: 'BANNER', position: 'BOTTOM_CENTER', margin: m, isTesting: !!CFG.ADMOB_TESTING });
     p.then(() => { bannerShown = true; }).catch(() => {});
   }
   function hideNativeBanner() { if (AdMob && bannerShown) AdMob.hideBanner().catch(() => {}); }

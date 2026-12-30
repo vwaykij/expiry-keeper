@@ -1,7 +1,7 @@
 // 서비스워커: 오프라인 실행 + 백그라운드 유통기한 확인 + 알림 클릭 처리
 importScripts('config.js', 'notify-core.js');
 
-const CACHE = 'expiry-v4';
+const CACHE = 'expiry-v5';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './config.js', './notify-core.js', './voice-parse.js',
   './food-dict.js', './food-ai.js',
