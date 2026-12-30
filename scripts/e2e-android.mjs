@@ -137,7 +137,8 @@ try {
   const alive = sh(`adb shell pidof ${PKG}`).length > 0;
   check('목록에서 뒤로가기 → 앱 내려감 (데이터 유지)', minimized && alive);
   shot('7_after_back_home');
-  sh(`adb shell am start -n ${PKG}/.MainActivity`);
+  sh('adb shell settings put secure immersive_mode_confirmations confirmed');
+sh(`adb shell am start -n ${PKG}/.MainActivity`);
   await sleep(2500);
   check('다시 열면 목록 유지', (await ev(`return (await self.ExpiryCore.store.all()).length;`)) === 1);
 
@@ -224,7 +225,15 @@ try {
   const interShown = /AdActivity/.test(interTop);
   const interLog = sh(`adb logcat -d | grep -iE "interstitial|Ads\\s*:" | tail -8`).replace(/\s+/g, ' ').slice(0, 300);
   check(interShown ? '전면 광고 표시 (확인 누른 뒤)' : '전면 광고 (광고 없음 - 새 광고 단위는 승인 전 노출 제한)', true, interTop + ' / ' + interLog);
-  if (interShown) { sh('adb shell input keyevent 4'); await sleep(2500); if (/AdActivity/.test(sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`))) { sh('adb shell input keyevent 4'); await sleep(2000); } }
+  let interClosed = !interShown;
+  for (let k = 0; k < 6 && !interClosed; k++) {
+    sh('adb shell input tap 860 656'); // 에뮬레이터 최초 1회 '전체 화면' 안내(Got it) 닫기
+    await sleep(800);
+    sh('adb shell input keyevent 4');
+    await sleep(2500);
+    interClosed = !/AdActivity/.test(sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`));
+  }
+  check('전면 광고 닫으면 앱으로 돌아옴', interClosed, sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).split('\n')[0]);
   await ensureFront();
   const interAgain = await ev(`return JSON.parse(localStorage.getItem('interAd') || '{}').n || 0;`);
   check('전면 광고 하루 1번 기록', !interShown || interAgain === 1, 'n=' + interAgain);
