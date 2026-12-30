@@ -2,7 +2,7 @@
 
 사진 한 장으로 식재료를 등록하고, **유통기한 5일 전에 알림**을 받고,
 5일 안에 써야 할 재료로 만들 수 있는 **유튜브 조회수 높은 레시피**를 추천받는 앱입니다.
-수익 모델은 **하단 배너 광고**(웹: AdSense / 앱: AdMob)입니다.
+수익 모델은 **광고**입니다. 앱: AdMob 하단 배너 + 사진 여러 장 등록을 마쳤을 때 하루 최대 1번 전면 광고 (웹: AdSense 자리만 있음).
 
 하나의 코드(`www/` 폴더)로 **웹(PWA)** 과 **안드로이드 앱(삼성 갤럭시 스토어 / 구글 플레이)** 을 모두 만듭니다.
 
@@ -48,7 +48,7 @@
 | `ALERT_DAYS` / `ALERT_HOUR` | 며칠 전, 몇 시에 알릴지 (기본 5일 전 오전 9시) |
 | `YOUTUBE_API_KEY` | 비워두면 "유튜브 조회수순 검색 결과"로 바로 연결. 넣으면 조회수 높은 영상 목록이 앱 안에 썸네일+조회수로 표시 |
 | `ADSENSE_CLIENT` / `ADSENSE_SLOT` | 웹 배너 광고 (AdSense 승인 후 입력) |
-| `ADMOB_BANNER_ID` / `ADMOB_TESTING` | 앱 배너 광고. 지금은 구글 테스트 ID. 출시 전에 실제 ID로 바꾸고 `ADMOB_TESTING: false` |
+| `ADMOB_BANNER_ID` / `ADMOB_INTERSTITIAL_ID` / `INTERSTITIAL_PER_DAY` / `ADMOB_TESTING` | 실제 AdMob 광고 ID 적용됨 (iljoong99@gmail.com 계정). 전면 광고는 하루 1번, 첫 등록 때는 안 나옴. 실기 테스트 워크플로는 자동으로 구글 테스트 광고로 바꿔서 돌림 |
 
 ### 유튜브 API 키 발급 (선택)
 1. https://console.cloud.google.com 에서 프로젝트 생성
