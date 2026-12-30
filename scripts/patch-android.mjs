@@ -1,8 +1,8 @@
 // `npx cap add android` 이후 한 번 실행: 카메라/알림 권한 + AdMob 앱 ID를 자동으로 넣어줌
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 
-// AdMob 콘솔에서 발급받은 "앱 ID"(ca-app-pub-xxx~yyy)로 교체하세요. 아래는 구글 공식 테스트 앱 ID
-const ADMOB_APP_ID = process.env.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713';
+// AdMob "앱 ID" (iljoong99@gmail.com AdMob 계정, 앱: 유통기한 지킴이 Android)
+const ADMOB_APP_ID = process.env.ADMOB_APP_ID || 'ca-app-pub-8434320859565507~2007307387';
 
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
 const stringsPath = 'android/app/src/main/res/values/strings.xml';

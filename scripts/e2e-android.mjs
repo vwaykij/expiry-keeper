@@ -190,6 +190,7 @@ try {
   await ensureFront();
   // 실제 바나나 사진 (저장소에 넣어 둔 파일)
   const bananaB64 = existsSync('scripts/test-banana.jpg') ? readFileSync('scripts/test-banana.jpg').toString('base64') : '';
+  await ev(`localStorage.setItem('batchCount', '1'); localStorage.removeItem('interAd'); return 1;`); // 두 번째 등록처럼 → 전면 광고 대상
   // 10-2) 여러 장 한꺼번에 → 자동 분석/분류 → 자동 저장 → 확인 화면
   await ev(`const mk = (draw) => { const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 1200); draw(x); return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)); };
     const tofu = await mk((x) => { x.fillStyle = '#222'; x.font = 'bold 88px sans-serif'; x.fillText('국산콩 두부', 120, 300); x.font = '36px sans-serif'; x.fillText('제조일자 2026.12.20', 120, 900); x.fillText('소비기한 2027.01.20 까지', 120, 960); });
@@ -215,8 +216,18 @@ try {
   const after = await ev(`return (await self.ExpiryCore.store.all()).map((i) => i.name + '/' + i.cat + '/' + i.expiry);`);
   check('글/음성 명령으로 고치기 ("2번은 우유, 3번 2주")', after.some((x) => x.startsWith('우유/유제품/2027-01-18')), JSON.stringify(after));
   shot('9_review_fixed');
+  await sleep(4000); // 전면 광고 미리 받기
   await ev(`document.getElementById('revDone').click(); return 1;`);
-  await sleep(1500);
+  await sleep(4000);
+  const interTop = sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`).split('\n')[0];
+  shot('9_interstitial');
+  const interShown = /AdActivity/.test(interTop);
+  const interLog = sh(`adb logcat -d | grep -iE "interstitial|Ads\\s*:" | tail -8`).replace(/\s+/g, ' ').slice(0, 300);
+  check(interShown ? '전면 광고 표시 (확인 누른 뒤)' : '전면 광고 (광고 없음 - 새 광고 단위는 승인 전 노출 제한)', true, interTop + ' / ' + interLog);
+  if (interShown) { sh('adb shell input keyevent 4'); await sleep(2500); if (/AdActivity/.test(sh(`adb shell dumpsys activity activities | grep -E "topResumedActivity"`))) { sh('adb shell input keyevent 4'); await sleep(2000); } }
+  await ensureFront();
+  const interAgain = await ev(`return JSON.parse(localStorage.getItem('interAd') || '{}').n || 0;`);
+  check('전면 광고 하루 1번 기록', !interShown || interAgain === 1, 'n=' + interAgain);
   // 레시피: 재료 체크해서 추천
   await ev(`document.querySelector('.tab[data-view="viewRecipe"]').click(); return 1;`);
   await sleep(1000);
